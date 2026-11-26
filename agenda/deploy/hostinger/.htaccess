@@ -1,0 +1,26 @@
+# Sesiones — sesiones.site (Hostinger)
+# La app Node.js (Next.js) resuelve TODAS las rutas: /tu-link, /admin, /g/…, /api/…
+# Este archivo solo fuerza HTTPS y quita "www". No agregues reglas de reescritura
+# a index.html/index.php: eso es lo que provoca 404 en las rutas de la app.
+
+Options -Indexes
+DirectoryIndex disabled
+
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+
+  # http → https
+  RewriteCond %{HTTPS} !=on
+  RewriteCond %{HTTP:X-Forwarded-Proto} !https
+  RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
+
+  # www.sesiones.site → sesiones.site
+  RewriteCond %{HTTP_HOST} ^www\.sesiones\.site$ [NC]
+  RewriteRule ^ https://sesiones.site%{REQUEST_URI} [L,R=301]
+</IfModule>
+
+<IfModule mod_headers.c>
+  Header always set X-Content-Type-Options "nosniff"
+  Header always set Referrer-Policy "strict-origin-when-cross-origin"
+  Header always set Strict-Transport-Security "max-age=31536000"
+</IfModule>

@@ -9,7 +9,7 @@ Next.js 16 · React 19 · Tailwind v4 · Motion · Stripe · almacenamiento S3�
 ## Qué incluye
 
 - **Registro** (`/registro`): nombre, tipo de perfil (**personal** o **marca/estudio**), link propio con verificación de disponibilidad.
-- **Página pública** (`/<link>`): perfil + reserva en 4 pasos con disponibilidad real según el horario de ese fotógrafo.
+- **Tarjeta digital** (`/<link>`): portada, foto de perfil, botón de WhatsApp, links, guardar contacto (.vcf), compartir, y debajo la reserva en 4 pasos con disponibilidad real según el horario de ese fotógrafo.
 - **Pagos configurables por fotógrafo**: anticipo (%), pago total y/o **sin pago** (solo agenda). Si activa varias, el cliente elige.
 - **Panel** (`/admin`):
   - *Agenda*: reservas, cobrado/por cobrar, registrar pagos, completar, cancelar, crear entrega.
@@ -30,12 +30,16 @@ Sin variables de entorno: archivos en `./.data` y checkout simulado. Crea una cu
 
 ## Producción en sesiones.site
 
+Guía paso a paso para Hostinger: [`deploy/hostinger/LEEME.md`](deploy/hostinger/LEEME.md).
+Diagnóstico en vivo: `GET /api/health`.
+
 `.env.local` (ver `.env.example`):
 
 | Variable | Valor |
 | --- | --- |
 | `APP_URL` | `https://sesiones.site` |
 | `APP_SECRET` | cadena aleatoria larga |
+| `MYSQL_HOST` / `MYSQL_PORT` / `MYSQL_DATABASE` / `MYSQL_USER` / `MYSQL_PASSWORD` | base de datos MySQL (Hostinger). Sin ellas usa JSON en el bucket |
 | `S3_BUCKET` / `S3_REGION` / `S3_ENDPOINT` | datos del bucket |
 | `S3_ACCESS_KEY_ID` / `S3_SECRET_ACCESS_KEY` | access key del bucket |
 | `S3_FORCE_PATH_STYLE` | `true` para iDrive e2 |
@@ -79,6 +83,5 @@ para que cada fotógrafo reciba directo en su cuenta, el siguiente paso es **Str
 
 - Correos de confirmación y de "tu galería está lista".
 - Stripe Connect (pagos directos a cada fotógrafo).
-- Foto de perfil/logo subido por el fotógrafo.
 - Recuperar contraseña.
 - Para mucho volumen, migrar `src/lib/db.ts` a Postgres.

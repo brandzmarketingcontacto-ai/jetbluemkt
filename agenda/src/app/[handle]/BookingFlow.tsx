@@ -455,6 +455,7 @@ export function BookingFlow({
       </aside>
 
       {/* Barra inferior (móvil) */}
+      {(packageId || step > 0) && (
       <div className="fixed inset-x-0 bottom-0 z-40 border-t border-line bg-paper/90 p-3 backdrop-blur-xl lg:hidden">
         <div className="mx-auto flex max-w-xl items-center gap-3">
           {step > 0 && (
@@ -481,6 +482,7 @@ export function BookingFlow({
           )}
         </div>
       </div>
+      )}
     </div>
   )
 }

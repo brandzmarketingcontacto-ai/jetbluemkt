@@ -16,7 +16,7 @@ function params(req: Request) {
 export async function PUT(req: Request) {
   if (!isDemoStorage()) return new Response('No disponible', { status: 404 })
   const p = params(req)
-  if (!p.key.startsWith('deliverables/') || !verifyLocal('put', p.key, p.exp, '', p.sig)) {
+  if (!/^(deliverables|profiles)\//.test(p.key) || !verifyLocal('put', p.key, p.exp, '', p.sig)) {
     return new Response('Firma inválida', { status: 403 })
   }
   await localFS.write(p.key, Buffer.from(await req.arrayBuffer()))
@@ -32,7 +32,7 @@ const MIME: Record<string, string> = {
 export async function GET(req: Request) {
   if (!isDemoStorage()) return new Response('No disponible', { status: 404 })
   const p = params(req)
-  if (!p.key.startsWith('deliverables/') || !verifyLocal('get', p.key, p.exp, p.dl, p.sig)) {
+  if (!/^(deliverables|profiles)\//.test(p.key) || !verifyLocal('get', p.key, p.exp, p.dl, p.sig)) {
     return new Response('Firma inválida', { status: 403 })
   }
   let data: Buffer

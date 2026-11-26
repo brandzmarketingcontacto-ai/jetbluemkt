@@ -1,10 +1,13 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
-import { AtSign, Building2, Mail, MapPin, Phone } from 'lucide-react'
+import { ArrowUpRight, AtSign, CalendarDays, Contact, Mail, MapPin, Phone } from 'lucide-react'
+import { WhatsAppIcon } from '@/components/Icons'
 import { getUserByHandle, toPublic } from '@/lib/db'
-import { initials, platform } from '@/lib/model'
+import { initials, platform, whatsappUrl } from '@/lib/model'
+import { profileImageUrls } from '@/lib/profile-images'
 import { BookingFlow } from './BookingFlow'
+import { ShareButton } from './ShareButton'
 
 export const dynamic = 'force-dynamic'
 
@@ -19,55 +22,144 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   }
 }
 
+function hostOf(url: string) {
+  try {
+    return new URL(url).host.replace(/^www\./, '')
+  } catch {
+    return url
+  }
+}
+
 export default async function ProfilePage({ params, searchParams }: Props) {
   const user = await getUserByHandle((await params).handle)
   if (!user) notFound()
   const profile = toPublic(user)
   const sp = await searchParams
-  const ig = profile.instagram.replace(/^@/, '')
+  const { avatarUrl, coverUrl } = await profileImageUrls(profile)
+  const ig = profile.instagram.replace(/^@/, '').trim()
+  const wa = whatsappUrl(profile.whatsapp, `Hola ${profile.displayName}, vi tu página en ${platform.domain} y quiero información sobre una sesión.`)
 
   return (
     <div className="min-h-dvh">
-      <header className="border-b border-line">
-        <div className="mx-auto max-w-6xl px-5 pt-8 pb-8 sm:pt-12">
-          <div className="flex flex-col gap-6 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex items-center gap-5">
-              <span className="grid size-16 shrink-0 place-items-center rounded-[20px] bg-ink text-xl font-semibold text-paper sm:size-20 sm:text-2xl">
-                {initials(profile.displayName)}
-              </span>
-              <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-2">
-                  <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">{profile.displayName}</h1>
-                  {profile.kind === 'brand' && (
-                    <span className="chip h-6 text-[11px]">
-                      <Building2 className="size-3" /> Estudio
-                    </span>
-                  )}
-                </div>
-                {profile.bio && <p className="mt-1 max-w-xl text-muted">{profile.bio}</p>}
-                <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted">
-                  {profile.city && <span className="flex items-center gap-1.5"><MapPin className="size-3.5" />{profile.city}</span>}
-                  {ig && (
-                    <a href={`https://instagram.com/${ig}`} target="_blank" rel="noreferrer" className="flex items-center gap-1.5 hover:text-ink">
-                      <AtSign className="size-3.5" />{ig}
-                    </a>
-                  )}
-                  {profile.contactEmail && (
-                    <a href={`mailto:${profile.contactEmail}`} className="flex items-center gap-1.5 hover:text-ink"><Mail className="size-3.5" />Correo</a>
-                  )}
-                  {profile.phone && (
-                    <a href={`tel:${profile.phone}`} className="flex items-center gap-1.5 hover:text-ink"><Phone className="size-3.5" />{profile.phone}</a>
-                  )}
-                </div>
-              </div>
+      {/* Tarjeta digital */}
+      <section className="mx-auto max-w-6xl px-3 pt-3 sm:px-5 sm:pt-5">
+        <div className="relative h-48 overflow-hidden rounded-[28px] bg-ink sm:h-72 sm:rounded-[36px]">
+          {coverUrl ? (
+            <img src={coverUrl} alt="" className="size-full object-cover" />
+          ) : (
+            <div
+              className="size-full"
+              style={{ background: 'radial-gradient(70% 90% at 80% 10%, #3b3b3b 0%, transparent 60%), radial-gradient(60% 80% at 10% 100%, #262626 0%, transparent 60%), #0a0a0a' }}
+            />
+          )}
+          <div className="absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-ink/40 to-transparent" />
+        </div>
+
+        <div className="px-2 sm:px-8">
+          <div className="-mt-14 flex flex-col gap-5 sm:-mt-16 sm:flex-row sm:items-end sm:justify-between">
+            <div className="relative size-28 shrink-0 overflow-hidden rounded-[30px] bg-ink ring-[6px] ring-paper sm:size-32">
+              {avatarUrl ? (
+                <img src={avatarUrl} alt={profile.displayName} className="size-full object-cover" />
+              ) : (
+                <span className="grid size-full place-items-center text-3xl font-semibold text-paper">{initials(profile.displayName)}</span>
+              )}
+            </div>
+            <div className="grid w-full grid-cols-[1fr_1fr_auto_auto] items-center gap-2 sm:flex sm:w-auto sm:pb-2">
+              {wa && (
+                <a href={wa} target="_blank" rel="noreferrer" className="btn-primary h-12 px-4 sm:px-5">
+                  <WhatsAppIcon className="size-5" /> WhatsApp
+                </a>
+              )}
+              <a href="#reservar" className={`btn h-12 px-4 sm:px-5 ${wa ? 'border border-line bg-paper hover:border-ink' : 'bg-ink text-paper hover:bg-ink-soft'}`}>
+                <CalendarDays className="size-4" /> Reservar
+              </a>
+              <a href={`/api/vcard/${profile.handle}`} className="grid size-12 place-items-center rounded-full border border-line bg-paper transition hover:border-ink" title="Guardar contacto" aria-label="Guardar contacto">
+                <Contact className="size-4" />
+              </a>
+              <ShareButton title={profile.displayName} />
             </div>
           </div>
+
+          <div className="mt-5 grid gap-8 pb-10 lg:grid-cols-[1.2fr_1fr]">
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">{profile.displayName}</h1>
+                <span className="chip h-6 text-[11px]">{profile.kind === 'brand' ? 'Estudio' : 'Fotógrafo/a · Videógrafo/a'}</span>
+              </div>
+              {profile.bio && <p className="mt-3 max-w-xl text-[17px] leading-relaxed text-ink-soft">{profile.bio}</p>}
+              <div className="mt-4 flex flex-wrap gap-2">
+                {profile.city && (
+                  <span className="chip h-9 bg-mist px-3.5 text-sm font-normal">
+                    <MapPin className="size-3.5" /> {profile.city}
+                  </span>
+                )}
+                {ig && (
+                  <a href={`https://instagram.com/${ig}`} target="_blank" rel="noreferrer" className="chip h-9 px-3.5 text-sm font-normal transition hover:border-ink">
+                    <AtSign className="size-3.5" /> {ig}
+                  </a>
+                )}
+                {profile.contactEmail && (
+                  <a href={`mailto:${profile.contactEmail}`} className="chip h-9 px-3.5 text-sm font-normal transition hover:border-ink">
+                    <Mail className="size-3.5" /> {profile.contactEmail}
+                  </a>
+                )}
+                {profile.phone && (
+                  <a href={`tel:${profile.phone}`} className="chip h-9 px-3.5 text-sm font-normal transition hover:border-ink">
+                    <Phone className="size-3.5" /> {profile.phone}
+                  </a>
+                )}
+              </div>
+            </div>
+
+            {profile.links.length > 0 && (
+              <ul className="grid gap-2 self-start">
+                {profile.links.map((l) => (
+                  <li key={l.url + l.label}>
+                    <a
+                      href={l.url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="group flex items-center justify-between gap-4 rounded-2xl border border-line px-5 py-3.5 transition hover:border-ink hover:bg-ink hover:text-paper"
+                    >
+                      <span className="min-w-0">
+                        <span className="block truncate font-medium">{l.label}</span>
+                        <span className="block truncate text-xs text-muted group-hover:text-paper/60">{hostOf(l.url)}</span>
+                      </span>
+                      <ArrowUpRight className="size-4 shrink-0 transition group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
         </div>
-      </header>
-      <BookingFlow profile={profile} initialPackage={sp.paquete} cancelled={sp.cancelado === '1'} />
+      </section>
+
+      {/* Reserva */}
+      <section id="reservar" className="scroll-mt-4 border-t border-line">
+        <div className="mx-auto max-w-6xl px-5 pt-10">
+          <p className="eyebrow">Agenda</p>
+          <h2 className="mt-2 text-2xl font-semibold tracking-tight sm:text-3xl">Reserva tu sesión</h2>
+        </div>
+        <BookingFlow profile={profile} initialPackage={sp.paquete} cancelled={sp.cancelado === '1'} />
+      </section>
+
+      {wa && (
+        <a
+          href={wa}
+          target="_blank"
+          rel="noreferrer"
+          className="fixed right-4 bottom-24 z-30 grid size-14 place-items-center rounded-full bg-ink text-paper shadow-[0_15px_40px_-10px_rgba(0,0,0,0.5)] transition hover:scale-105 lg:right-6 lg:bottom-6"
+          aria-label="Escribir por WhatsApp"
+          title="Escribir por WhatsApp"
+        >
+          <WhatsAppIcon className="size-6" />
+        </a>
+      )}
+
       <footer className="pb-28 text-center text-xs text-subtle lg:pb-10">
-        Reservas con{' '}
-        <Link href="/" className="font-medium text-muted hover:text-ink">{platform.name}</Link>
+        Tarjeta y reservas con{' '}
+        <Link href="/" className="font-medium text-muted hover:text-ink">{platform.domain}</Link>
       </footer>
     </div>
   )

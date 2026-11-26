@@ -107,3 +107,24 @@ export function formatClock(sec?: number) {
   const s = Math.round(sec % 60)
   return `${m}:${String(s).padStart(2, '0')}`
 }
+
+/** Redimensiona una imagen a WebP. `square` recorta al centro (para foto de perfil). */
+export async function resizeToWebp(file: File, max: number, square = false) {
+  const bmp = await createImageBitmap(file)
+  let sx = 0, sy = 0, sw = bmp.width, sh = bmp.height
+  if (square) {
+    const side = Math.min(bmp.width, bmp.height)
+    sx = (bmp.width - side) / 2
+    sy = (bmp.height - side) / 2
+    sw = sh = side
+  }
+  const scale = Math.min(1, max / Math.max(sw, sh))
+  const canvas = document.createElement('canvas')
+  canvas.width = Math.round(sw * scale)
+  canvas.height = Math.round(sh * scale)
+  canvas.getContext('2d')!.drawImage(bmp, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height)
+  bmp.close()
+  return new Promise<Blob>((resolve, reject) =>
+    canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('No se pudo procesar la imagen'))), 'image/webp', 0.86),
+  )
+}

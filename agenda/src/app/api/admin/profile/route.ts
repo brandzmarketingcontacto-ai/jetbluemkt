@@ -1,7 +1,8 @@
 import { z } from 'zod'
 import { userOr401 } from '@/lib/auth'
 import { isHandleTaken, saveUser, toPublic } from '@/lib/db'
-import { CURRENCIES, HANDLE_RE, RESERVED_HANDLES } from '@/lib/model'
+import { CURRENCIES, HANDLE_RE, normalizeUrl, RESERVED_HANDLES } from '@/lib/model'
+import { profileImageUrls } from '@/lib/profile-images'
 
 const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/)
 const id = z.string().regex(/^[a-z0-9-]{1,40}$/)
@@ -15,6 +16,12 @@ const schema = z.object({
   contactEmail: z.union([z.email(), z.literal('')]),
   phone: z.string().trim().max(40),
   instagram: z.string().trim().max(60),
+  whatsapp: z.string().trim().max(30),
+  links: z
+    .array(z.object({ label: z.string().trim().min(1).max(40), url: z.string().trim().min(3).max(300) }))
+    .max(10),
+  avatarKey: z.string().max(200).optional(),
+  coverKey: z.string().max(200).optional(),
   settings: z.object({
     payOptions: z.object({ deposit: z.boolean(), full: z.boolean(), later: z.boolean() }),
     timeZone: z.string().max(60),
@@ -75,6 +82,11 @@ export async function PATCH(req: Request) {
   const pkgIds = data.services.flatMap((s) => s.packages.map((p) => p.id))
   if (new Set(pkgIds).size !== pkgIds.length) return Response.json({ error: 'Hay paquetes duplicados.' }, { status: 400 })
 
+  for (const k of [data.avatarKey, data.coverKey]) {
+    if (k && !k.startsWith(`profiles/${user.id}/`)) return Response.json({ error: 'Imagen inválida' }, { status: 400 })
+  }
+  data.links = data.links.map((l) => ({ label: l.label, url: normalizeUrl(l.url) }))
+
   const previousHandle = user.handle
   const next = {
     ...user,
@@ -85,5 +97,5 @@ export async function PATCH(req: Request) {
     },
   }
   await saveUser(next, previousHandle)
-  return Response.json({ profile: toPublic(next) })
+  return Response.json({ profile: toPublic(next), images: await profileImageUrls(next) })
 }

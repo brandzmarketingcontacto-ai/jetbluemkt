@@ -1,18 +1,13 @@
 import 'server-only'
-import { createHash } from 'node:crypto'
 import { customAlphabet } from 'nanoid'
 import type { PayMode, PublicProfile } from './model'
+import { repo } from './repo'
 import { storage } from './storage'
 
 /**
- * "Base de datos" sobre el mismo bucket: cada registro es un objeto JSON.
- *   db/users/{userId}.json                          → cuenta + perfil del fotógrafo
- *   db/handles/{handle}.json                        → índice link → userId
- *   db/emails/{sha256(email)}.json                  → índice correo → userId
- *   db/u/{userId}/bookings/{YYYY-MM-DD}/{id}.json   → reservas
- *   db/u/{userId}/galleries/{id}.json               → entregas
- *   db/slugs/{slug}.json                            → índice link de entrega → {userId, id}
- *   deliverables/{userId}/{galleryId}/...           → archivos
+ * Modelo de datos y operaciones. La persistencia la resuelve `repo()`:
+ * MySQL (producción en Hostinger) o JSON en el bucket (demo local).
+ * Los archivos entregables viven en el bucket: deliverables/{userId}/{galleryId}/…
  */
 
 const rid = customAlphabet('0123456789abcdefghijklmnopqrstuvwxyz', 10)
@@ -29,44 +24,40 @@ export type User = PublicProfile & {
   createdAt: string
 }
 
-const userKey = (id: string) => `db/users/${id}.json`
-const handleKey = (h: string) => `db/handles/${h}.json`
-const emailKey = (email: string) => `db/emails/${createHash('sha256').update(email.toLowerCase()).digest('hex')}.json`
-
 export const newUserId = () => `u${rid()}`
+
+/** Completa campos agregados en versiones posteriores. */
+function normalizeUser(u: User | null): User | null {
+  if (!u) return null
+  return { ...u, whatsapp: u.whatsapp ?? '', links: u.links ?? [] }
+}
 
 export async function getUser(id: string) {
   if (!USER_RE.test(id)) return null
-  return storage().getJSON<User>(userKey(id))
+  return normalizeUser(await repo().getUser<User>(id))
 }
 
 export async function getUserByHandle(handle: string) {
-  const ref = await storage().getJSON<{ id: string }>(handleKey(handle.toLowerCase()))
-  return ref ? getUser(ref.id) : null
+  const id = await repo().userIdByHandle(handle.toLowerCase())
+  return id ? getUser(id) : null
 }
 
 export async function getUserByEmail(email: string) {
-  const ref = await storage().getJSON<{ id: string }>(emailKey(email))
-  return ref ? getUser(ref.id) : null
+  const id = await repo().userIdByEmail(email.toLowerCase())
+  return id ? getUser(id) : null
 }
 
 export async function isHandleTaken(handle: string, exceptUserId?: string) {
-  const ref = await storage().getJSON<{ id: string }>(handleKey(handle))
-  return !!ref && ref.id !== exceptUserId
+  const id = await repo().userIdByHandle(handle)
+  return !!id && id !== exceptUserId
 }
 
 export async function createUser(user: User) {
-  await storage().putJSON(userKey(user.id), user)
-  await storage().putJSON(handleKey(user.handle), { id: user.id })
-  await storage().putJSON(emailKey(user.email), { id: user.id })
+  await repo().insertUser(user)
 }
 
 export async function saveUser(user: User, previousHandle?: string) {
-  await storage().putJSON(userKey(user.id), user)
-  if (previousHandle && previousHandle !== user.handle) {
-    await storage().putJSON(handleKey(user.handle), { id: user.id })
-    await storage().delete(handleKey(previousHandle))
-  }
+  await repo().updateUser(user, previousHandle)
 }
 
 export function toPublic(u: User): PublicProfile {
@@ -105,9 +96,7 @@ export type Booking = {
   client: { name: string; email: string; phone: string; notes?: string }
 }
 
-const bookingKey = (userId: string, date: string, id: string) => `db/u/${userId}/bookings/${date}/${id}.json`
-
-/** El id contiene dueño y fecha para poder ubicarlo sin índices: {userId}-{YYYYMMDD}-{rand}. */
+/** El id contiene dueño y fecha: {userId}-{YYYYMMDD}-{rand}. */
 export function newBookingId(userId: string, date: string) {
   return `${userId}-${date.replaceAll('-', '')}-${rid()}`
 }
@@ -118,13 +107,13 @@ function parseBookingId(id: string) {
 }
 
 export async function saveBooking(b: Booking) {
-  await storage().putJSON(bookingKey(b.userId, b.date, b.id), b)
+  await repo().putBooking(b)
 }
 
 export async function getBooking(id: string) {
   const p = parseBookingId(id)
   if (!p) return null
-  return storage().getJSON<Booking>(bookingKey(p.userId, p.date, id))
+  return repo().getBooking<Booking>(id, p.userId, p.date)
 }
 
 export async function updateBooking(id: string, patch: Partial<Booking>) {
@@ -135,24 +124,24 @@ export async function updateBooking(id: string, patch: Partial<Booking>) {
   return next
 }
 
-export async function listBookingsOn(userId: string, date: string) {
-  const keys = await storage().list(`db/u/${userId}/bookings/${date}/`)
-  const items = await Promise.all(keys.map((k) => storage().getJSON<Booking>(k)))
-  return items.filter((b): b is Booking => !!b)
+export function listBookingsOn(userId: string, date: string) {
+  return repo().listBookings<Booking>(userId, date)
 }
 
 export async function listBookings(userId: string) {
-  const keys = (await storage().list(`db/u/${userId}/bookings/`)).filter((k) => k.endsWith('.json'))
-  const items = await Promise.all(keys.map((k) => storage().getJSON<Booking>(k)))
-  return items
-    .filter((b): b is Booking => !!b)
-    .sort((a, b) => `${a.date}${a.time}`.localeCompare(`${b.date}${b.time}`))
+  const items = await repo().listBookings<Booking>(userId)
+  return items.sort((a, b) => `${a.date}${a.time}`.localeCompare(`${b.date}${b.time}`))
 }
 
 export function blocksCalendar(b: Booking, holdMinutes: number) {
   if (b.status === 'paid' || b.status === 'confirmed' || b.status === 'completed') return true
   if (b.status === 'pending') return Date.now() - new Date(b.createdAt).getTime() < holdMinutes * 60_000
   return false
+}
+
+/** Serializa la creación de reservas por fotógrafo para evitar dobles reservas. */
+export function withUserLock<T>(userId: string, fn: () => Promise<T>) {
+  return repo().withLock(`bookings:${userId}`, fn)
 }
 
 /* ─────────────────────────────── Entregas ─────────────────────────────── */
@@ -189,9 +178,6 @@ export type Gallery = {
   files: FileItem[]
 }
 
-const galleryKey = (userId: string, id: string) => `db/u/${userId}/galleries/${id}.json`
-const slugKey = (slug: string) => `db/slugs/${slug}.json`
-
 export const newFileId = () => rid()
 
 export async function createGallery(
@@ -210,38 +196,34 @@ export async function createGallery(
     updatedAt: now,
     files: [],
   }
-  await storage().putJSON(galleryKey(userId, gallery.id), gallery)
-  await storage().putJSON(slugKey(gallery.slug), { userId, id: gallery.id })
+  await repo().putGallery(gallery)
   return gallery
 }
 
 export async function getGallery(userId: string, id: string) {
   if (!USER_RE.test(userId) || !GALLERY_RE.test(id)) return null
-  return storage().getJSON<Gallery>(galleryKey(userId, id))
+  return repo().getGallery<Gallery>(userId, id)
 }
 
 export async function getGalleryBySlug(slug: string) {
   if (!/^[0-9A-Za-z]{12}$/.test(slug)) return null
-  const ref = await storage().getJSON<{ userId: string; id: string }>(slugKey(slug))
+  const ref = await repo().galleryBySlug(slug)
   return ref ? getGallery(ref.userId, ref.id) : null
 }
 
 export async function saveGallery(g: Gallery) {
   g.updatedAt = new Date().toISOString()
-  await storage().putJSON(galleryKey(g.userId, g.id), g)
+  await repo().putGallery(g)
   return g
 }
 
-export async function listGalleries(userId: string) {
-  const keys = await storage().list(`db/u/${userId}/galleries/`)
-  const items = await Promise.all(keys.map((k) => storage().getJSON<Gallery>(k)))
-  return items.filter((g): g is Gallery => !!g).sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+export function listGalleries(userId: string) {
+  return repo().listGalleries<Gallery>(userId)
 }
 
 export async function deleteGallery(g: Gallery) {
-  await storage().deletePrefix(`deliverables/${g.userId}/${g.id}/`)
-  await storage().delete(slugKey(g.slug))
-  await storage().delete(galleryKey(g.userId, g.id))
+  await storage().deletePrefix(galleryPrefix(g))
+  await repo().deleteGallery(g)
 }
 
 export const galleryPrefix = (g: Pick<Gallery, 'userId' | 'id'>) => `deliverables/${g.userId}/${g.id}/`
@@ -253,4 +235,9 @@ export function deliverableKey(g: Pick<Gallery, 'userId' | 'id'>, fileId: string
 
 export function thumbKeyFor(g: Pick<Gallery, 'userId' | 'id'>, fileId: string) {
   return `${galleryPrefix(g)}thumbs/${fileId}.webp`
+}
+
+/** Imágenes del perfil (foto y portada). */
+export function profileImageKey(userId: string, kind: 'avatar' | 'cover') {
+  return `profiles/${userId}/${kind}-${rid()}.webp`
 }

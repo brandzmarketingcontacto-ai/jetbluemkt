@@ -5,6 +5,9 @@ import {
   ArrowUpRight,
   Building2,
   CalendarClock,
+  Camera,
+  GripVertical,
+  ImagePlus,
   Check,
   Copy,
   CreditCard,
@@ -29,6 +32,8 @@ import {
   slugifyHandle,
   TIME_ZONES,
 } from '@/lib/model'
+import { putWithProgress, resizeToWebp } from '@/lib/media'
+import { WhatsAppIcon } from '@/components/Icons'
 
 const DAYS = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado']
 const DAY_ORDER = [1, 2, 3, 4, 5, 6, 0]
@@ -36,8 +41,21 @@ const DURATIONS = [30, 45, 60, 90, 120, 150, 180, 240, 300, 360, 480, 600]
 
 const uid = (prefix: string) => `${prefix}-${Math.random().toString(36).slice(2, 8)}`
 
-export function ProfileEditor({ initial, isNew }: { initial: PublicProfile; isNew: boolean }) {
+export function ProfileEditor({
+  initial,
+  images,
+  isNew,
+}: {
+  initial: PublicProfile
+  images: { avatarUrl: string | null; coverUrl: string | null }
+  isNew: boolean
+}) {
   const [p, setP] = useState(initial)
+  const [base, setBase] = useState(initial)
+  const [imgs, setImgs] = useState(images)
+  const [uploading, setUploading] = useState<'avatar' | 'cover' | null>(null)
+  const avatarInput = useRef<HTMLInputElement>(null)
+  const coverInput = useRef<HTMLInputElement>(null)
   const [savedHandle, setSavedHandle] = useState(initial.handle)
   const [saving, setSaving] = useState<'idle' | 'saving' | 'saved'>('idle')
   const [error, setError] = useState<string | null>(null)
@@ -49,7 +67,7 @@ export function ProfileEditor({ initial, isNew }: { initial: PublicProfile; isNe
 
   useEffect(() => setOrigin(window.location.origin), [])
 
-  const dirty = useMemo(() => JSON.stringify(p) !== JSON.stringify(initial) || saving === 'saved', [p, initial, saving])
+  const dirty = useMemo(() => JSON.stringify(p) !== JSON.stringify(base) || saving === 'saved', [p, base, saving])
 
   useEffect(() => {
     clearTimeout(timer.current)
@@ -77,13 +95,14 @@ export function ProfileEditor({ initial, isNew }: { initial: PublicProfile; isNe
     setS('payOptions', next)
   }
 
-  async function save() {
+  async function save(next: PublicProfile = p) {
     setSaving('saving')
     setError(null)
+    const body = { ...next, links: next.links.filter((l) => l.label.trim() && l.url.trim()) }
     const res = await fetch('/api/admin/profile', {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(p),
+      body: JSON.stringify(body),
     })
     const data = await res.json()
     if (!res.ok) {
@@ -92,10 +111,41 @@ export function ProfileEditor({ initial, isNew }: { initial: PublicProfile; isNe
       return
     }
     setP(data.profile)
+    setBase(data.profile)
+    if (data.images) setImgs(data.images)
     setSavedHandle(data.profile.handle)
     setSaving('saved')
     setTimeout(() => setSaving('idle'), 1800)
   }
+
+  async function uploadImage(kind: 'avatar' | 'cover', file?: File) {
+    if (!file) return
+    setUploading(kind)
+    setError(null)
+    try {
+      const blob = await resizeToWebp(file, kind === 'avatar' ? 600 : 2000, kind === 'avatar')
+      const r = await fetch('/api/admin/profile/image', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ kind }),
+      })
+      if (!r.ok) throw new Error('No se pudo preparar la subida')
+      const { key, uploadUrl } = await r.json()
+      await putWithProgress(uploadUrl, blob, 'image/webp')
+      const preview = URL.createObjectURL(blob)
+      setImgs((x) => ({ ...x, [kind === 'avatar' ? 'avatarUrl' : 'coverUrl']: preview }))
+      const next = { ...p, [kind === 'avatar' ? 'avatarKey' : 'coverKey']: key }
+      setP(next)
+      await save(next)
+    } catch (e) {
+      setError((e as Error).message || 'No se pudo subir la imagen')
+    } finally {
+      setUploading(null)
+    }
+  }
+
+  const setLink = (i: number, patch: Partial<PublicProfile['links'][number]>) =>
+    set('links', p.links.map((l, j) => (j === i ? { ...l, ...patch } : l)))
 
   const link = `${origin}/${savedHandle}`
 
@@ -126,6 +176,81 @@ export function ProfileEditor({ initial, isNew }: { initial: PublicProfile; isNe
 
       <div className="mt-8 grid gap-6 lg:grid-cols-[1fr_320px]">
         <div className="space-y-6">
+          {/* Tarjeta digital */}
+          <Section title="Tarjeta digital" desc="Portada, foto de perfil, WhatsApp y tus links. Así te verán al abrir tu link.">
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => coverInput.current?.click()}
+                className="group relative block h-40 w-full overflow-hidden rounded-3xl bg-ink sm:h-48"
+              >
+                {imgs.coverUrl ? (
+                  <img src={imgs.coverUrl} alt="" className="size-full object-cover" />
+                ) : (
+                  <span className="grid size-full place-items-center text-sm text-paper/50">Sin portada</span>
+                )}
+                <span className="absolute right-3 bottom-3 flex items-center gap-2 rounded-full bg-paper/90 px-3.5 py-2 text-xs font-medium text-ink backdrop-blur transition group-hover:bg-paper">
+                  {uploading === 'cover' ? <Loader2 className="size-3.5 animate-spin" /> : <ImagePlus className="size-3.5" />}
+                  {imgs.coverUrl ? 'Cambiar portada' : 'Subir portada'}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => avatarInput.current?.click()}
+                className="group absolute -bottom-10 left-5 size-24 overflow-hidden rounded-[26px] bg-ink ring-[5px] ring-paper"
+                aria-label="Cambiar foto de perfil"
+              >
+                {imgs.avatarUrl ? (
+                  <img src={imgs.avatarUrl} alt="" className="size-full object-cover" />
+                ) : (
+                  <span className="grid size-full place-items-center text-2xl font-semibold text-paper">{initials(p.displayName || '?')}</span>
+                )}
+                <span className="absolute inset-0 grid place-items-center bg-ink/50 text-paper opacity-0 transition group-hover:opacity-100">
+                  {uploading === 'avatar' ? <Loader2 className="size-5 animate-spin" /> : <Camera className="size-5" />}
+                </span>
+              </button>
+              <input ref={coverInput} type="file" accept="image/*" hidden onChange={(e) => uploadImage('cover', e.target.files?.[0])} />
+              <input ref={avatarInput} type="file" accept="image/*" hidden onChange={(e) => uploadImage('avatar', e.target.files?.[0])} />
+            </div>
+            <p className="mt-12 text-xs text-muted">Toca la portada o la foto para cambiarlas. Recomendado: portada horizontal, foto cuadrada.</p>
+
+            <div className="mt-5 grid gap-4 sm:grid-cols-2">
+              <Field label="WhatsApp" hint="Con lada del país. Aparecerá un botón para escribirte.">
+                <div className="flex h-12 items-center gap-2 rounded-2xl border border-line px-4 focus-within:border-ink focus-within:ring-4 focus-within:ring-ink/5">
+                  <WhatsAppIcon className="size-4 text-muted" />
+                  <input
+                    className="min-w-0 flex-1 bg-transparent text-[15px] outline-none"
+                    inputMode="tel"
+                    placeholder="+52 55 1234 5678"
+                    value={p.whatsapp}
+                    onChange={(e) => set('whatsapp', e.target.value)}
+                  />
+                </div>
+              </Field>
+            </div>
+
+            <div className="mt-6">
+              <p className="label">Links</p>
+              <div className="space-y-2">
+                {p.links.map((l, i) => (
+                  <div key={i} className="flex items-center gap-2">
+                    <GripVertical className="size-4 shrink-0 text-subtle" />
+                    <input className="input h-11 w-40 shrink-0 text-sm sm:w-48" placeholder="Portafolio" value={l.label} onChange={(e) => setLink(i, { label: e.target.value })} />
+                    <input className="input h-11 min-w-0 flex-1 text-sm" placeholder="https://…" value={l.url} onChange={(e) => setLink(i, { url: e.target.value })} />
+                    <IconBtn label="Quitar link" onClick={() => set('links', p.links.filter((_, j) => j !== i))}>
+                      <Trash2 className="size-4" />
+                    </IconBtn>
+                  </div>
+                ))}
+              </div>
+              {p.links.length < 10 && (
+                <button type="button" onClick={() => set('links', [...p.links, { label: '', url: '' }])} className="btn btn-sm mt-2 text-muted hover:text-ink">
+                  <Plus className="size-4" /> Agregar link
+                </button>
+              )}
+            </div>
+          </Section>
+
           {/* Link + identidad */}
           <Section title="Tu link" desc="Personal o con el nombre de tu marca. Es lo que compartes con tus clientes.">
             <div className="grid grid-cols-2 gap-2 rounded-2xl bg-mist p-1 sm:max-w-sm">
@@ -409,7 +534,9 @@ export function ProfileEditor({ initial, isNew }: { initial: PublicProfile; isNe
               </div>
               <div className="p-5">
                 <div className="flex items-center gap-3">
-                  <span className="grid size-12 place-items-center rounded-2xl bg-ink font-semibold text-paper">{initials(p.displayName || '?')}</span>
+                  <span className="grid size-12 shrink-0 place-items-center overflow-hidden rounded-2xl bg-ink font-semibold text-paper">
+                    {imgs.avatarUrl ? <img src={imgs.avatarUrl} alt="" className="size-full object-cover" /> : initials(p.displayName || '?')}
+                  </span>
                   <div className="min-w-0">
                     <p className="truncate font-semibold">{p.displayName || 'Tu nombre'}</p>
                     <p className="text-xs text-muted">{p.kind === 'brand' ? 'Marca / estudio' : 'Personal'}{p.city ? ` · ${p.city}` : ''}</p>
@@ -445,7 +572,7 @@ export function ProfileEditor({ initial, isNew }: { initial: PublicProfile; isNe
               </span>
               <button
                 type="button"
-                onClick={save}
+                onClick={() => save()}
                 disabled={saving === 'saving' || handleStatus === 'taken' || handleStatus === 'invalid' || handleStatus === 'checking'}
                 className="btn btn-sm h-9 bg-paper text-ink hover:bg-paper/90"
               >

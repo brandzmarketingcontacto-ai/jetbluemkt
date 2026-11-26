@@ -49,6 +49,8 @@ export type Settings = {
 
 export type ProfileKind = 'personal' | 'brand'
 
+export type ProfileLink = { label: string; url: string }
+
 /** Datos públicos del perfil (lo que ve el cliente en el link). */
 export type PublicProfile = {
   id: string
@@ -60,6 +62,13 @@ export type PublicProfile = {
   contactEmail: string
   phone: string
   instagram: string
+  /** Número de WhatsApp con lada internacional, ej. +52 55 1234 5678 */
+  whatsapp: string
+  /** Links extra de la tarjeta digital (portafolio, TikTok, YouTube, web…) */
+  links: ProfileLink[]
+  /** Claves en el bucket de la foto de perfil y la portada */
+  avatarKey?: string
+  coverKey?: string
   settings: Settings
   services: Service[]
 }
@@ -166,6 +175,18 @@ export function amountFor(mode: PayMode, price: number, depositPercent: number) 
   if (mode === 'full') return price
   if (mode === 'deposit') return depositFor(price, depositPercent)
   return 0
+}
+
+export function whatsappUrl(number: string, text?: string) {
+  const digits = number.replace(/\D/g, '')
+  if (digits.length < 8) return null
+  return `https://wa.me/${digits}${text ? `?text=${encodeURIComponent(text)}` : ''}`
+}
+
+export function normalizeUrl(url: string) {
+  const u = url.trim()
+  if (!u) return ''
+  return /^https?:\/\//i.test(u) ? u : `https://${u}`
 }
 
 export function initials(name: string) {

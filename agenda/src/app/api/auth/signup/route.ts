@@ -33,6 +33,8 @@ export async function POST(req: Request) {
     contactEmail: email,
     phone: '',
     instagram: '',
+    whatsapp: '',
+    links: [],
     settings: defaultSettings(),
     services: defaultServices(),
     email,

@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { availableSlots } from '@/lib/availability'
-import { type Booking, getUserByHandle, newBookingId, saveBooking } from '@/lib/db'
+import { type Booking, getUserByHandle, newBookingId, saveBooking, withUserLock } from '@/lib/db'
 import { amountFor, enabledPayModes, findPackage } from '@/lib/model'
 import { createCheckout } from '@/lib/payments'
 
@@ -31,11 +31,6 @@ export async function POST(req: Request) {
     return Response.json({ error: 'Esa opción de pago no está disponible.' }, { status: 400 })
   }
 
-  const slots = await availableSlots(user, input.date, found.pkg.durationMin)
-  if (!slots.includes(input.time)) {
-    return Response.json({ error: 'Ese horario acaba de ocuparse. Elige otro, por favor.' }, { status: 409 })
-  }
-
   const amountDue = amountFor(input.payMode, found.pkg.price, user.settings.depositPercent)
   const withoutPayment = input.payMode === 'later' || amountDue === 0
   const booking: Booking = {
@@ -58,7 +53,14 @@ export async function POST(req: Request) {
     status: withoutPayment ? 'confirmed' : 'pending',
     client: input.client,
   }
-  await saveBooking(booking)
+  // Verificar y guardar bajo candado para que dos clientes no tomen el mismo horario.
+  const ok = await withUserLock(user.id, async () => {
+    const slots = await availableSlots(user, input.date, found.pkg.durationMin)
+    if (!slots.includes(input.time)) return false
+    await saveBooking(booking)
+    return true
+  })
+  if (!ok) return Response.json({ error: 'Ese horario acaba de ocuparse. Elige otro, por favor.' }, { status: 409 })
 
   if (withoutPayment) return Response.json({ id: booking.id, url: `/${user.handle}/confirmado?b=${booking.id}` })
 
