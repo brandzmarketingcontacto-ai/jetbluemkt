@@ -43,6 +43,7 @@ export function ClientGallery(props: {
   files: GalleryFile[]
   studioName: string
   studioEmail: string
+  ownerHandle?: string
 }) {
   const { files, allowDownload } = props
   const [filter, setFilter] = useState<Filter>('all')
@@ -277,8 +278,18 @@ export function ClientGallery(props: {
 
       <footer className="mx-auto mt-20 max-w-7xl px-5 text-center text-sm text-muted">
         <p>
-          Fotografía y video por <span className="font-medium text-ink">{props.studioName}</span> ·{' '}
-          <a href={`mailto:${props.studioEmail}`} className="underline-offset-2 hover:underline">{props.studioEmail}</a>
+          Fotografía y video por{' '}
+          {props.ownerHandle ? (
+            <a href={`/${props.ownerHandle}`} className="font-medium text-ink underline-offset-2 hover:underline">{props.studioName}</a>
+          ) : (
+            <span className="font-medium text-ink">{props.studioName}</span>
+          )}
+          {props.studioEmail && (
+            <>
+              {' · '}
+              <a href={`mailto:${props.studioEmail}`} className="underline-offset-2 hover:underline">{props.studioEmail}</a>
+            </>
+          )}
         </p>
       </footer>
 

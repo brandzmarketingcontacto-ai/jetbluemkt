@@ -83,6 +83,19 @@ export function HeroVisual() {
         </div>
       </motion.div>
 
+      {/* Link personal */}
+      <motion.div
+        initial={{ opacity: 0, y: -10 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.8, ease, delay: 1.1 }}
+        className="absolute -top-2 right-2 flex items-center gap-2 rounded-full bg-ink py-2 pr-4 pl-2 text-paper shadow-xl"
+      >
+        <span className="grid size-6 place-items-center rounded-full bg-paper text-[10px] font-bold text-ink">AR</span>
+        <span className="font-mono text-xs">
+          sesiones.site/<span className="font-semibold">ana-foto</span>
+        </span>
+      </motion.div>
+
       {/* Pago confirmado */}
       <motion.div
         initial={{ opacity: 0, scale: 0.8 }}

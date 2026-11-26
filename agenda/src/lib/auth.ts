@@ -1,11 +1,12 @@
 import 'server-only'
-import { createHash, createHmac, timingSafeEqual } from 'node:crypto'
+import { createHmac, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto'
 import { cookies } from 'next/headers'
 import { redirect } from 'next/navigation'
-import { adminPassword, appSecret } from './env'
+import { getUser } from './db'
+import { appSecret } from './env'
 
-const ADMIN_COOKIE = 'admin_session'
-const SESSION_DAYS = 14
+const SESSION_COOKIE = 'session'
+const SESSION_DAYS = 30
 
 function hmac(value: string) {
   return createHmac('sha256', appSecret()).update(value).digest('base64url')
@@ -17,18 +18,26 @@ function safeEqual(a: string, b: string) {
   return ba.length === bb.length && timingSafeEqual(ba, bb)
 }
 
-export function checkPassword(input: string) {
-  // Compara hashes para que la longitud no filtre información.
-  const a = createHash('sha256').update(input).digest('hex')
-  const b = createHash('sha256').update(adminPassword()).digest('hex')
-  return safeEqual(a, b)
+/* ───── Contraseñas (scrypt) ───── */
+
+export function hashPassword(password: string) {
+  const salt = randomBytes(16).toString('base64url')
+  const hash = scryptSync(password, salt, 64).toString('base64url')
+  return `scrypt$${salt}$${hash}`
 }
 
-export async function createAdminSession() {
+export function verifyPassword(password: string, stored: string) {
+  const [, salt, hash] = stored.split('$')
+  if (!salt || !hash) return false
+  return safeEqual(scryptSync(password, salt, 64).toString('base64url'), hash)
+}
+
+/* ───── Sesión del fotógrafo ───── */
+
+export async function createSession(userId: string) {
   const exp = Date.now() + SESSION_DAYS * 864e5
-  const token = `${exp}.${hmac(`admin|${exp}`)}`
   const jar = await cookies()
-  jar.set(ADMIN_COOKIE, token, {
+  jar.set(SESSION_COOKIE, `${userId}.${exp}.${hmac(`s|${userId}|${exp}`)}`, {
     httpOnly: true,
     sameSite: 'lax',
     secure: process.env.NODE_ENV === 'production',
@@ -37,39 +46,46 @@ export async function createAdminSession() {
   })
 }
 
-export async function destroyAdminSession() {
+export async function destroySession() {
   const jar = await cookies()
-  jar.delete(ADMIN_COOKIE)
+  jar.delete(SESSION_COOKIE)
 }
 
-export async function isAdmin() {
+export async function sessionUserId() {
   const jar = await cookies()
-  const token = jar.get(ADMIN_COOKIE)?.value
-  if (!token) return false
-  const [exp, sig] = token.split('.')
-  if (!exp || !sig || Number(exp) < Date.now()) return false
-  return safeEqual(sig, hmac(`admin|${exp}`))
+  const token = jar.get(SESSION_COOKIE)?.value
+  if (!token) return null
+  const [userId, exp, sig] = token.split('.')
+  if (!userId || !exp || !sig || Number(exp) < Date.now()) return null
+  return safeEqual(sig, hmac(`s|${userId}|${exp}`)) ? userId : null
 }
 
-export async function requireAdminPage() {
-  if (!(await isAdmin())) redirect('/admin/login')
+export async function currentUser() {
+  const id = await sessionUserId()
+  return id ? getUser(id) : null
 }
 
-/** Para route handlers: devuelve una Response 401 si no hay sesión. */
-export async function adminGuard() {
-  if (await isAdmin()) return null
-  return Response.json({ error: 'No autorizado' }, { status: 401 })
+/** Para páginas del panel: redirige a /entrar si no hay sesión. */
+export async function requireUser() {
+  const user = await currentUser()
+  if (!user) redirect('/entrar')
+  return user
+}
+
+/** Para route handlers: devuelve el usuario o una Response 401. */
+export async function userOr401() {
+  const user = await currentUser()
+  if (user) return { user, denied: null }
+  return { user: null, denied: Response.json({ error: 'No autorizado' }, { status: 401 }) }
 }
 
 /* ───── PIN opcional de galerías ───── */
 
 export function hashPin(pin: string) {
-  return createHmac('sha256', appSecret()).update(`pin|${pin}`).digest('base64url')
+  return hmac(`pin|${pin}`)
 }
 
-export function galleryCookieName(slug: string) {
-  return `g_${slug}`
-}
+export const galleryCookieName = (slug: string) => `g_${slug}`
 
 export function galleryAccessToken(slug: string, pinHash: string) {
   return hmac(`gallery|${slug}|${pinHash}`)

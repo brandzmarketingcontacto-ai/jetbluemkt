@@ -6,32 +6,50 @@ import { AnimatePresence, motion } from 'motion/react'
 import { ArrowUpRight, ChevronDown, FolderPlus, Loader2, Mail, Phone, Search } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import type { Booking, BookingStatus } from '@/lib/db'
-import { formatDateLong, formatTime, studioNow } from '@/lib/dates'
-import { formatDuration, formatMoney, studio } from '@/lib/studio'
+import { formatDateLong, formatTime, nowIn } from '@/lib/dates'
+import { formatDuration, formatMoney } from '@/lib/model'
 
 const STATUS: Record<BookingStatus, { label: string; cls: string }> = {
   pending: { label: 'Pago pendiente', cls: 'bg-warn/10 text-warn' },
-  paid: { label: 'Confirmada', cls: 'bg-ink text-paper' },
+  confirmed: { label: 'Agendada · sin pago', cls: 'border border-ink text-ink' },
+  paid: { label: 'Pagada', cls: 'bg-ink text-paper' },
   completed: { label: 'Completada', cls: 'bg-ok/10 text-ok' },
   cancelled: { label: 'Cancelada', cls: 'bg-fog text-muted line-through' },
 }
 
 type Filter = 'upcoming' | 'pending' | 'past' | 'cancelled'
 
-export function BookingsBoard({ initial, galleryCount }: { initial: Booking[]; galleryCount: number }) {
+const isActive = (b: Booking) => b.status === 'paid' || b.status === 'confirmed'
+
+export function BookingsBoard({
+  initial,
+  galleryCount,
+  handle,
+  currency,
+  timeZone,
+  depositPercent,
+}: {
+  initial: Booking[]
+  galleryCount: number
+  handle: string
+  currency: string
+  timeZone: string
+  depositPercent: number
+}) {
+  const formatMoneyC = (c: number) => formatMoney(c, currency)
   const router = useRouter()
   const [bookings, setBookings] = useState(initial)
   const [filter, setFilter] = useState<Filter>('upcoming')
   const [query, setQuery] = useState('')
   const [open, setOpen] = useState<string | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
-  const today = useMemo(() => studioNow().date, [])
+  const today = useMemo(() => nowIn(timeZone).date, [timeZone])
 
   const stats = useMemo(() => {
     const month = today.slice(0, 7)
-    const active = bookings.filter((b) => b.status === 'paid' || b.status === 'completed')
+    const active = bookings.filter((b) => isActive(b) || b.status === 'completed')
     return {
-      upcoming: active.filter((b) => b.date >= today && b.status === 'paid').length,
+      upcoming: active.filter((b) => b.date >= today && isActive(b)).length,
       collected: active.filter((b) => b.createdAt.slice(0, 7) === month).reduce((s, b) => s + b.amountPaid, 0),
       outstanding: active.filter((b) => b.date >= today).reduce((s, b) => s + (b.price - b.amountPaid), 0),
     }
@@ -41,7 +59,7 @@ export function BookingsBoard({ initial, galleryCount }: { initial: Booking[]; g
     const q = query.trim().toLowerCase()
     return bookings
       .filter((b) => {
-        if (filter === 'upcoming') return b.date >= today && b.status === 'paid'
+        if (filter === 'upcoming') return b.date >= today && isActive(b)
         if (filter === 'pending') return b.status === 'pending'
         if (filter === 'past') return (b.date < today && b.status !== 'cancelled' && b.status !== 'pending') || b.status === 'completed'
         return b.status === 'cancelled'
@@ -89,8 +107,8 @@ export function BookingsBoard({ initial, galleryCount }: { initial: Booking[]; g
   }
 
   const filters: [Filter, string, number][] = [
-    ['upcoming', 'Próximas', bookings.filter((b) => b.date >= today && b.status === 'paid').length],
-    ['pending', 'Sin pagar', bookings.filter((b) => b.status === 'pending').length],
+    ['upcoming', 'Próximas', bookings.filter((b) => b.date >= today && isActive(b)).length],
+    ['pending', 'Pago pendiente', bookings.filter((b) => b.status === 'pending').length],
     ['past', 'Historial', 0],
     ['cancelled', 'Canceladas', 0],
   ]
@@ -102,15 +120,15 @@ export function BookingsBoard({ initial, galleryCount }: { initial: Booking[]; g
           <p className="eyebrow">Agenda</p>
           <h1 className="mt-2 text-3xl font-semibold tracking-tight">Sesiones</h1>
         </div>
-        <Link href="/reservar" target="_blank" className="btn-ghost btn-sm self-start">
-          Página de reservas <ArrowUpRight className="size-3.5" />
+        <Link href={`/${handle}`} target="_blank" className="btn-ghost btn-sm self-start">
+          Mi página /{handle} <ArrowUpRight className="size-3.5" />
         </Link>
       </div>
 
       <div className="mt-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat label="Próximas sesiones" value={String(stats.upcoming)} dark />
-        <Stat label="Cobrado este mes" value={formatMoney(stats.collected)} />
-        <Stat label="Por cobrar" value={formatMoney(stats.outstanding)} />
+        <Stat label="Cobrado este mes" value={formatMoneyC(stats.collected)} />
+        <Stat label="Por cobrar" value={formatMoneyC(stats.outstanding)} />
         <Stat label="Entregas creadas" value={String(galleryCount)} href="/admin/entregas" />
       </div>
 
@@ -170,8 +188,8 @@ export function BookingsBoard({ initial, galleryCount }: { initial: Booking[]; g
                         </p>
                       </div>
                       <div className="hidden text-right sm:block">
-                        <p className="text-sm font-medium">{formatMoney(b.amountPaid)} <span className="text-muted">/ {formatMoney(b.price)}</span></p>
-                        <p className="text-xs text-muted">{b.payMode === 'full' ? 'Pago total' : `Anticipo ${studio.depositPercent}%`}</p>
+                        <p className="text-sm font-medium">{formatMoneyC(b.amountPaid)} <span className="text-muted">/ {formatMoneyC(b.price)}</span></p>
+                        <p className="text-xs text-muted">{b.payMode === 'full' ? 'Pago total' : b.payMode === 'deposit' ? `Anticipo ${depositPercent}%` : 'Sin pago en línea'}</p>
                       </div>
                       <span className={`hidden rounded-full px-2.5 py-1 text-[11px] font-medium md:inline ${STATUS[b.status].cls}`}>
                         {STATUS[b.status].label}
@@ -209,10 +227,12 @@ export function BookingsBoard({ initial, galleryCount }: { initial: Booking[]; g
                               {b.status === 'pending' && (
                                 <button onClick={() => patch(b, { status: 'paid', amountPaid: b.amountDue })} className="btn-ghost btn-sm">Marcar pagada</button>
                               )}
-                              {b.status === 'paid' && b.amountPaid < b.price && (
-                                <button onClick={() => patch(b, { amountPaid: b.price })} className="btn-ghost btn-sm">Registrar saldo</button>
+                              {isActive(b) && b.amountPaid < b.price && (
+                                <button onClick={() => patch(b, { amountPaid: b.price, status: 'paid' })} className="btn-ghost btn-sm">
+                                  {b.amountPaid ? 'Registrar saldo' : 'Registrar pago'}
+                                </button>
                               )}
-                              {b.status === 'paid' && (
+                              {isActive(b) && (
                                 <button onClick={() => patch(b, { status: 'completed' })} className="btn-ghost btn-sm">Completar</button>
                               )}
                               {b.status !== 'cancelled' && b.status !== 'completed' && (

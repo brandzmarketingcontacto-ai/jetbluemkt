@@ -1,55 +1,56 @@
-# Frame — Agenda y entregas para fotógrafos y videógrafos
+# Sesiones — sesiones.site
 
-App web full‑stack (Next.js 16 + React 19 + Tailwind v4 + Motion) para estudios de foto y video:
+Plataforma para **fotógrafos y videógrafos**: cada uno crea su cuenta y su **link de reservas**
+(`sesiones.site/tu-nombre` o `sesiones.site/tu-marca`), sus clientes agendan —con o sin pago— y
+reciben sus fotos y videos en una **galería privada** con link único.
 
-- **Reserva online** (`/reservar`): paquete → fecha/hora con disponibilidad real → datos → pago (anticipo o total).
-- **Pagos** con Stripe Checkout (confirmación por redirección + webhook).
-- **Panel del estudio** (`/admin`): agenda de sesiones, cobros, estados, y gestor de entregas.
-- **Entregas**: subida directa del navegador al bucket externo (URLs firmadas), miniaturas WebP generadas en el navegador, un **link único por entrega** (`/g/<slug>`), PIN opcional, publicar/despublicar, permitir/bloquear descargas.
-- **Galería del cliente**: grid masonry, filtros fotos/videos, preview de video al pasar el cursor, visor a pantalla completa con swipe, teclado, zoom y tira de miniaturas, compartir y descarga individual o `.zip` de la selección.
+Next.js 16 · React 19 · Tailwind v4 · Motion · Stripe · almacenamiento S3‑compatible (iDrive e2, R2, AWS…).
 
-Diseño minimalista en blanco con contraste negro, responsive y con soporte de `prefers-reduced-motion`.
+## Qué incluye
 
-## Arranque rápido (modo demo)
+- **Registro** (`/registro`): nombre, tipo de perfil (**personal** o **marca/estudio**), link propio con verificación de disponibilidad.
+- **Página pública** (`/<link>`): perfil + reserva en 4 pasos con disponibilidad real según el horario de ese fotógrafo.
+- **Pagos configurables por fotógrafo**: anticipo (%), pago total y/o **sin pago** (solo agenda). Si activa varias, el cliente elige.
+- **Panel** (`/admin`):
+  - *Agenda*: reservas, cobrado/por cobrar, registrar pagos, completar, cancelar, crear entrega.
+  - *Entregas*: subida directa al bucket con URLs firmadas, miniaturas, portada, PIN, publicar, permitir descargas.
+  - *Perfil*: link, nombre, bio, contacto, opciones de pago, moneda, servicios y paquetes, horario semanal y reglas.
+- **Galería del cliente** (`/g/<código>`): mosaico, filtros, preview de video, visor con gestos/teclado/zoom, compartir, descarga individual o `.zip`.
+
+Cada fotógrafo solo ve sus reservas y entregas.
+
+## Arranque local (modo demo)
 
 ```bash
-cd agenda
 npm install
 npm run dev
 ```
 
-Sin variables de entorno funciona en **modo demo**: archivos y datos en `./.data` y un checkout simulado.
-Panel: `http://localhost:3000/admin` · contraseña `admin`.
+Sin variables de entorno: archivos en `./.data` y checkout simulado. Crea una cuenta en `/registro`.
 
-## Producción
+## Producción en sesiones.site
 
-Copia `.env.example` a `.env.local` y completa:
+`.env.local` (ver `.env.example`):
 
-| Variable | Uso |
+| Variable | Valor |
 | --- | --- |
-| `APP_URL` | URL pública (redirecciones de pago) |
-| `ADMIN_PASSWORD`, `APP_SECRET` | Acceso al panel y firma de cookies/URLs |
-| `S3_BUCKET`, `S3_REGION`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | Bucket externo |
-| `S3_ENDPOINT`, `S3_FORCE_PATH_STYLE` | Solo para proveedores no‑AWS (R2, B2, Wasabi, MinIO…) |
-| `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` | Pagos reales |
+| `APP_URL` | `https://sesiones.site` |
+| `APP_SECRET` | cadena aleatoria larga |
+| `S3_BUCKET` / `S3_REGION` / `S3_ENDPOINT` | datos del bucket |
+| `S3_ACCESS_KEY_ID` / `S3_SECRET_ACCESS_KEY` | access key del bucket |
+| `S3_FORCE_PATH_STYLE` | `true` para iDrive e2 |
+| `STRIPE_SECRET_KEY` / `STRIPE_WEBHOOK_SECRET` | pagos reales |
 
-### Bucket externo
+### iDrive e2
 
-Todo vive en el bucket (no hace falta base de datos):
-
-```
-db/bookings/<fecha>/<id>.json    reservas
-db/galleries/<id>.json           entregas
-db/slugs/<slug>.json             índice link → entrega
-deliverables/<galleryId>/...     archivos y miniaturas
-```
-
-El bucket debe ser **privado** y tener CORS para que el navegador suba y descargue con URLs firmadas:
+1. En el panel de e2: copia el **Endpoint** de la región del bucket (p. ej. `s3.us-west-1.idrivee2.com`) → `S3_ENDPOINT=https://…`, y usa esa región (p. ej. `us-west-1`) en `S3_REGION`.
+2. Crea una **Access Key** con permiso de lectura/escritura solo para ese bucket.
+3. Deja el bucket **privado** y agrega esta regla **CORS**:
 
 ```json
 [
   {
-    "AllowedOrigins": ["https://tu-dominio.com"],
+    "AllowedOrigins": ["https://sesiones.site", "https://www.sesiones.site"],
     "AllowedMethods": ["GET", "PUT", "HEAD"],
     "AllowedHeaders": ["*"],
     "ExposeHeaders": ["ETag", "Content-Length"],
@@ -58,20 +59,26 @@ El bucket debe ser **privado** y tener CORS para que el navegador suba y descarg
 ]
 ```
 
-Ejemplo Cloudflare R2: `S3_ENDPOINT=https://<ACCOUNT_ID>.r2.cloudflarestorage.com`, `S3_REGION=auto`.
+Estructura dentro del bucket:
+
+```
+db/users/…  db/handles/…  db/emails/…     cuentas y links
+db/u/<userId>/bookings/<fecha>/…          reservas
+db/u/<userId>/galleries/…                 entregas
+db/slugs/…                                links de entrega
+deliverables/<userId>/<galleryId>/…       archivos y miniaturas
+```
 
 ### Stripe
 
-Crea un webhook a `https://tu-dominio.com/api/stripe/webhook` con los eventos
-`checkout.session.completed` y `checkout.session.async_payment_succeeded`.
+Webhook a `https://sesiones.site/api/stripe/webhook` con `checkout.session.completed` y
+`checkout.session.async_payment_succeeded`. Hoy los cobros entran a la cuenta Stripe de la plataforma;
+para que cada fotógrafo reciba directo en su cuenta, el siguiente paso es **Stripe Connect**.
 
-## Personalización
+## Pendientes sugeridos
 
-`src/lib/studio.ts`: nombre, contacto, moneda, zona horaria, servicios, paquetes y precios,
-horario por día, fechas bloqueadas, % de anticipo, margen entre sesiones y anticipación mínima.
-
-## Notas
-
-- Un horario queda apartado `holdMinutes` (30 min) mientras el pago está pendiente.
-- La "base de datos" en JSON sobre el bucket está pensada para un estudio (un admin). Para alto volumen o varios usuarios simultáneos, conviene migrar `src/lib/db.ts` a Postgres/SQLite.
-- No se envían correos automáticos; puedes conectarlos en `confirmStripeSession` (`src/lib/payments.ts`).
+- Correos de confirmación y de "tu galería está lista".
+- Stripe Connect (pagos directos a cada fotógrafo).
+- Foto de perfil/logo subido por el fotógrafo.
+- Recuperar contraseña.
+- Para mucho volumen, migrar `src/lib/db.ts` a Postgres.

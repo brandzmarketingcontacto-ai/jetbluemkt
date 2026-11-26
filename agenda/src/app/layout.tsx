@@ -1,12 +1,12 @@
 import type { Metadata, Viewport } from 'next'
 import { GeistMono } from 'geist/font/mono'
 import { GeistSans } from 'geist/font/sans'
-import { studio } from '@/lib/studio'
+import { platform } from '@/lib/model'
 import './globals.css'
 
 export const metadata: Metadata = {
-  title: { default: `${studio.fullName} — Agenda tu sesión`, template: `%s · ${studio.fullName}` },
-  description: `Agenda y paga tu sesión de fotografía o video con ${studio.fullName}. Recibe tus entregables en una galería privada.`,
+  title: { default: `${platform.name} — Link de reservas para fotógrafos y videógrafos`, template: `%s · ${platform.name}` },
+  description: platform.tagline,
 }
 
 export const viewport: Viewport = { themeColor: '#ffffff' }

@@ -3,14 +3,14 @@
 import { Loader2, Lock } from 'lucide-react'
 import { useState } from 'react'
 
-export function DemoPayForm({ bookingId, email }: { bookingId: string; email: string }) {
+export function DemoPayForm({ bookingId, handle, email }: { bookingId: string; handle: string; email: string }) {
   const [loading, setLoading] = useState(false)
 
   async function submit(e: React.FormEvent) {
     e.preventDefault()
     setLoading(true)
     await fetch(`/api/bookings/${bookingId}/demo-pay`, { method: 'POST' })
-    window.location.href = `/reservar/confirmado?b=${bookingId}`
+    window.location.href = `/${handle}/confirmado?b=${bookingId}`
   }
 
   return (

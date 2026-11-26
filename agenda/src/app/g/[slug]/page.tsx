@@ -1,9 +1,8 @@
 import type { Metadata } from 'next'
 import { notFound } from 'next/navigation'
 import { hasGalleryAccess } from '@/lib/auth'
-import { getGalleryBySlug } from '@/lib/db'
+import { getGalleryBySlug, getUser } from '@/lib/db'
 import { storage } from '@/lib/storage'
-import { studio } from '@/lib/studio'
 import { ClientGallery, type GalleryFile } from './ClientGallery'
 import { PinGate } from './PinGate'
 
@@ -28,6 +27,7 @@ export default async function GalleryPage({ params }: Props) {
     return <PinGate slug={slug} title={gallery.title} clientName={gallery.clientName} />
   }
 
+  const owner = await getUser(gallery.userId)
   const s = storage()
   const files: GalleryFile[] = await Promise.all(
     gallery.files.map(async (f) => ({
@@ -53,8 +53,9 @@ export default async function GalleryPage({ params }: Props) {
       coverId={gallery.coverId}
       allowDownload={gallery.allowDownload}
       files={files}
-      studioName={studio.fullName}
-      studioEmail={studio.email}
+      studioName={owner?.displayName ?? ''}
+      studioEmail={owner?.contactEmail ?? ''}
+      ownerHandle={owner?.handle}
     />
   )
 }

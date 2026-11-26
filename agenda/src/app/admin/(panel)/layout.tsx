@@ -1,19 +1,19 @@
 import { Logo } from '@/components/Logo'
-import { requireAdminPage } from '@/lib/auth'
+import { requireUser } from '@/lib/auth'
 import { isDemoPayments, isDemoStorage } from '@/lib/env'
 import { AdminNav } from './AdminNav'
 
 export const dynamic = 'force-dynamic'
 
 export default async function PanelLayout({ children }: { children: React.ReactNode }) {
-  await requireAdminPage()
+  const user = await requireUser()
   const demo = [isDemoStorage() && 'almacenamiento local', isDemoPayments() && 'pagos simulados'].filter(Boolean)
   return (
     <div className="min-h-dvh bg-mist/50">
       <header className="sticky top-0 z-30 border-b border-line bg-paper/85 backdrop-blur-xl">
-        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-5">
-          <Logo href="/admin" />
-          <AdminNav />
+        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-3 px-5">
+          <span className="hidden sm:block"><Logo href="/admin" /></span>
+          <AdminNav handle={user.handle} displayName={user.displayName} />
         </div>
       </header>
       {demo.length > 0 && (

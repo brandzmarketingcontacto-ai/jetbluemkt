@@ -5,15 +5,26 @@ import { ArrowLeft, ArrowRight, CalendarDays, Check, Clock, Loader2, Lock, Shiel
 import { useEffect, useMemo, useState } from 'react'
 import { Calendar } from '@/components/Calendar'
 import { formatDateLong, formatTime } from '@/lib/dates'
-import { depositFor, findPackage, formatDuration, formatMoney, services, studio } from '@/lib/studio'
+import { amountFor, enabledPayModes, findPackage, formatDuration, formatMoney, type PayMode, type PublicProfile } from '@/lib/model'
 
 const STEPS = ['Paquete', 'Fecha', 'Datos', 'Pago']
 const ease = [0.16, 1, 0.3, 1] as const
 
 type Client = { name: string; email: string; phone: string; notes: string }
 
-export function BookingFlow({ initialPackage, cancelled }: { initialPackage?: string; cancelled?: boolean }) {
-  const initial = initialPackage ? findPackage(initialPackage) : null
+export function BookingFlow({
+  profile,
+  initialPackage,
+  cancelled,
+}: {
+  profile: PublicProfile
+  initialPackage?: string
+  cancelled?: boolean
+}) {
+  const { services, settings: s } = profile
+  const money = (c: number) => formatMoney(c, s.currency)
+  const modes = enabledPayModes(s)
+  const initial = initialPackage ? findPackage(services, initialPackage) : null
   const [step, setStep] = useState(initial ? 1 : 0)
   const [dir, setDir] = useState(1)
   const [serviceId, setServiceId] = useState(initial?.service.id ?? services[0].id)
@@ -23,19 +34,20 @@ export function BookingFlow({ initialPackage, cancelled }: { initialPackage?: st
   const [slots, setSlots] = useState<string[] | null>(null)
   const [reloadKey, setReloadKey] = useState(0)
   const [client, setClient] = useState<Client>({ name: '', email: '', phone: '', notes: '' })
-  const [payMode, setPayMode] = useState<'deposit' | 'full'>('deposit')
+  const [payMode, setPayMode] = useState<PayMode>(modes[0])
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(cancelled ? 'El pago fue cancelado. Puedes intentarlo de nuevo.' : null)
 
-  const selected = packageId ? findPackage(packageId) : null
-  const amountDue = selected ? (payMode === 'full' ? selected.pkg.price : depositFor(selected.pkg.price)) : 0
+  const selected = packageId ? findPackage(services, packageId) : null
+  const amountDue = selected ? amountFor(payMode, selected.pkg.price, s.depositPercent) : 0
+  const payNow = amountDue > 0
 
   // Carga horarios disponibles al elegir fecha
   useEffect(() => {
     if (!date || !packageId) return
     let alive = true
     setSlots(null)
-    fetch(`/api/availability?date=${date}&package=${packageId}`)
+    fetch(`/api/availability?u=${profile.handle}&date=${date}&package=${packageId}`)
       .then((r) => r.json())
       .then((d) => alive && setSlots(d.slots ?? []))
       .catch(() => alive && setSlots([]))
@@ -71,7 +83,7 @@ export function BookingFlow({ initialPackage, cancelled }: { initialPackage?: st
       const res = await fetch('/api/bookings', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ packageId, date, time, payMode, client }),
+        body: JSON.stringify({ handle: profile.handle, packageId, date, time, payMode, client }),
       })
       const data = await res.json()
       if (!res.ok) {
@@ -189,7 +201,7 @@ export function BookingFlow({ initialPackage, cancelled }: { initialPackage?: st
                             ))}
                           </span>
                         </span>
-                        <span className="text-lg font-semibold tracking-tight">{formatMoney(p.price)}</span>
+                        <span className="text-lg font-semibold tracking-tight">{money(p.price)}</span>
                       </button>
                     )
                   })}
@@ -201,11 +213,12 @@ export function BookingFlow({ initialPackage, cancelled }: { initialPackage?: st
               <section>
                 <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">Elige fecha y hora</h1>
                 <p className="mt-2 text-muted">
-                  Horario del estudio ({studio.city}). Mostramos solo horarios con disponibilidad real.
+                  Horario local{profile.city ? ` (${profile.city})` : ''}. Solo mostramos horarios con disponibilidad real.
                 </p>
                 <div className="mt-8 grid gap-6 md:grid-cols-[1.2fr_1fr]">
                   <div className="card p-5">
                     <Calendar
+                      settings={s}
                       value={date}
                       onChange={(d) => {
                         setDate(d)
@@ -310,41 +323,61 @@ export function BookingFlow({ initialPackage, cancelled }: { initialPackage?: st
 
             {step === 3 && selected && (
               <section>
-                <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">Confirma y paga</h1>
-                <p className="mt-2 text-muted">Tu horario queda apartado {studio.holdMinutes} min mientras completas el pago.</p>
-                <div className="mt-8 grid gap-3 sm:grid-cols-2">
-                  {(
-                    [
-                      ['deposit', `Anticipo ${studio.depositPercent}%`, depositFor(selected.pkg.price), 'El resto el día de la sesión'],
-                      ['full', 'Pago total', selected.pkg.price, 'Liquida hoy y olvídate'],
-                    ] as const
-                  ).map(([mode, title, amount, hint]) => (
-                    <button
-                      key={mode}
-                      onClick={() => setPayMode(mode)}
-                      className={`rounded-3xl border p-5 text-left transition-all ${
-                        payMode === mode ? 'border-ink ring-4 ring-ink/5' : 'border-line hover:border-ink/40'
-                      }`}
-                    >
-                      <span className="flex items-center justify-between">
-                        <span className="text-sm font-medium">{title}</span>
-                        <span
-                          className={`grid size-5 place-items-center rounded-full border ${
-                            payMode === mode ? 'border-ink bg-ink text-paper' : 'border-line'
+                <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">{payNow ? 'Confirma y paga' : 'Confirma tu reserva'}</h1>
+                <p className="mt-2 text-muted">
+                  {payNow
+                    ? `Tu horario queda apartado ${s.holdMinutes} min mientras completas el pago.`
+                    : `Tu sesión queda agendada al confirmar. El pago se arregla directamente con ${profile.displayName}.`}
+                </p>
+                {modes.length > 1 && (
+                  <div className={`mt-8 grid gap-3 ${modes.length === 3 ? 'sm:grid-cols-3' : 'sm:grid-cols-2'}`}>
+                    {modes.map((mode) => {
+                      const meta = {
+                        deposit: [`Anticipo ${s.depositPercent}%`, 'El resto el día de la sesión'],
+                        full: ['Pago total', 'Liquida hoy y olvídate'],
+                        later: ['Pagar después', 'Reserva sin pago en línea'],
+                      }[mode]
+                      return (
+                        <button
+                          key={mode}
+                          onClick={() => setPayMode(mode)}
+                          className={`rounded-3xl border p-5 text-left transition-all ${
+                            payMode === mode ? 'border-ink ring-4 ring-ink/5' : 'border-line hover:border-ink/40'
                           }`}
                         >
-                          {payMode === mode && <Check className="size-3" strokeWidth={3} />}
-                        </span>
-                      </span>
-                      <span className="mt-4 block text-3xl font-semibold tracking-tight">{formatMoney(amount)}</span>
-                      <span className="mt-1 block text-xs text-muted">{hint}</span>
-                    </button>
-                  ))}
-                </div>
+                          <span className="flex items-center justify-between">
+                            <span className="text-sm font-medium">{meta[0]}</span>
+                            <span className={`grid size-5 place-items-center rounded-full border ${payMode === mode ? 'border-ink bg-ink text-paper' : 'border-line'}`}>
+                              {payMode === mode && <Check className="size-3" strokeWidth={3} />}
+                            </span>
+                          </span>
+                          <span className="mt-4 block text-3xl font-semibold tracking-tight">
+                            {mode === 'later' ? 'Hoy $0' : money(amountFor(mode, selected.pkg.price, s.depositPercent))}
+                          </span>
+                          <span className="mt-1 block text-xs text-muted">{meta[1]}</span>
+                        </button>
+                      )
+                    })}
+                  </div>
+                )}
+                {modes.length === 1 && (
+                  <div className="card mt-8 flex items-center justify-between p-6">
+                    <div>
+                      <p className="text-sm text-muted">{payNow ? (payMode === 'full' ? 'Pago total' : `Anticipo ${s.depositPercent}%`) : 'Sin pago en línea'}</p>
+                      <p className="mt-1 text-3xl font-semibold tracking-tight">{money(amountDue)}</p>
+                    </div>
+                    <p className="text-right text-sm text-muted">
+                      Precio del paquete
+                      <br />
+                      <span className="font-medium text-ink">{money(selected.pkg.price)}</span>
+                    </p>
+                  </div>
+                )}
                 <div className="mt-6 flex items-start gap-3 rounded-2xl bg-mist p-4 text-sm text-muted">
                   <ShieldCheck className="mt-0.5 size-4 shrink-0 text-ink" />
-                  Pago procesado de forma segura. No guardamos datos de tu tarjeta. Puedes reprogramar sin costo con
-                  48 h de anticipación.
+                  {payNow
+                    ? 'Pago procesado de forma segura. No guardamos datos de tu tarjeta.'
+                    : 'Recibirás la confirmación con fecha y hora. Si necesitas cambiarla, contacta directamente.'}
                 </div>
               </section>
             )}
@@ -376,8 +409,8 @@ export function BookingFlow({ initialPackage, cancelled }: { initialPackage?: st
             </button>
           ) : (
             <button onClick={pay} disabled={submitting} className="btn-primary h-12 px-7">
-              {submitting ? <Loader2 className="size-4 animate-spin" /> : <Lock className="size-4" />}
-              Pagar {formatMoney(amountDue)}
+              {submitting ? <Loader2 className="size-4 animate-spin" /> : payNow ? <Lock className="size-4" /> : <Check className="size-4" />}
+              {payNow ? `Pagar ${money(amountDue)}` : 'Confirmar reserva'}
             </button>
           )}
         </div>
@@ -403,18 +436,18 @@ export function BookingFlow({ initialPackage, cancelled }: { initialPackage?: st
             <Row label="Fecha" value={date ? formatDateLong(date) : '—'} />
             <Row label="Hora" value={time ? formatTime(time) : '—'} />
             <Row label="Cliente" value={client.name || '—'} />
-            <Row label="Precio" value={selected ? formatMoney(selected.pkg.price) : '—'} />
+            <Row label="Precio" value={selected ? money(selected.pkg.price) : '—'} />
           </dl>
           <div className="flex items-end justify-between bg-mist p-6">
             <div>
-              <p className="text-xs text-muted">{payMode === 'full' ? 'Total a pagar' : 'Anticipo hoy'}</p>
-              <p className="mt-1 text-3xl font-semibold tracking-tight">{formatMoney(amountDue)}</p>
+              <p className="text-xs text-muted">{payMode === 'full' ? 'Total a pagar' : payMode === 'deposit' ? 'Anticipo hoy' : 'A pagar hoy'}</p>
+              <p className="mt-1 text-3xl font-semibold tracking-tight">{money(amountDue)}</p>
             </div>
-            {selected && payMode === 'deposit' && (
+            {selected && amountDue < selected.pkg.price && (
               <p className="text-right text-xs text-muted">
                 Restante
                 <br />
-                {formatMoney(selected.pkg.price - amountDue)}
+                {money(selected.pkg.price - amountDue)}
               </p>
             )}
           </div>
@@ -434,7 +467,7 @@ export function BookingFlow({ initialPackage, cancelled }: { initialPackage?: st
               {selected ? `${selected.service.name} · ${selected.pkg.name}` : 'Elige un paquete'}
               {date && time ? ` · ${formatTime(time)}` : ''}
             </p>
-            <p className="text-lg font-semibold tracking-tight">{formatMoney(amountDue)}</p>
+            <p className="text-lg font-semibold tracking-tight">{money(amountDue)}</p>
           </div>
           {step < 3 ? (
             <button onClick={() => go(step + 1)} disabled={!canContinue} className="btn-primary h-12">
@@ -442,7 +475,8 @@ export function BookingFlow({ initialPackage, cancelled }: { initialPackage?: st
             </button>
           ) : (
             <button onClick={pay} disabled={submitting} className="btn-primary h-12">
-              {submitting ? <Loader2 className="size-4 animate-spin" /> : <Lock className="size-4" />} Pagar
+              {submitting ? <Loader2 className="size-4 animate-spin" /> : payNow ? <Lock className="size-4" /> : <Check className="size-4" />}{' '}
+              {payNow ? 'Pagar' : 'Confirmar'}
             </button>
           )}
         </div>

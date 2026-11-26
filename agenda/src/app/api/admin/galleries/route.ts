@@ -1,11 +1,11 @@
 import { z } from 'zod'
-import { adminGuard } from '@/lib/auth'
+import { userOr401 } from '@/lib/auth'
 import { createGallery, getBooking, listGalleries, updateBooking } from '@/lib/db'
 
 export async function GET() {
-  const denied = await adminGuard()
+  const { user, denied } = await userOr401()
   if (denied) return denied
-  return Response.json({ galleries: await listGalleries() })
+  return Response.json({ galleries: await listGalleries(user.id) })
 }
 
 const schema = z.object({
@@ -17,16 +17,17 @@ const schema = z.object({
 })
 
 export async function POST(req: Request) {
-  const denied = await adminGuard()
+  const { user, denied } = await userOr401()
   if (denied) return denied
   const parsed = schema.safeParse(await req.json().catch(() => null))
   if (!parsed.success) return Response.json({ error: 'Datos inválidos' }, { status: 400 })
   const { bookingId, clientEmail, ...rest } = parsed.data
 
-  const booking = bookingId ? await getBooking(bookingId) : null
+  const found = bookingId ? await getBooking(bookingId) : null
+  const booking = found?.userId === user.id ? found : null
   if (booking?.galleryId) return Response.json({ id: booking.galleryId })
 
-  const gallery = await createGallery({ ...rest, clientEmail: clientEmail || undefined, bookingId: booking?.id })
+  const gallery = await createGallery(user.id, { ...rest, clientEmail: clientEmail || undefined, bookingId: booking?.id })
   if (booking) await updateBooking(booking.id, { galleryId: gallery.id })
   return Response.json({ id: gallery.id })
 }

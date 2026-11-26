@@ -1,14 +1,15 @@
 import { z } from 'zod'
 import { availableSlots } from '@/lib/availability'
-import { type Booking, newBookingId, saveBooking } from '@/lib/db'
+import { type Booking, getUserByHandle, newBookingId, saveBooking } from '@/lib/db'
+import { amountFor, enabledPayModes, findPackage } from '@/lib/model'
 import { createCheckout } from '@/lib/payments'
-import { depositFor, findPackage } from '@/lib/studio'
 
 const schema = z.object({
+  handle: z.string(),
   packageId: z.string(),
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   time: z.string().regex(/^\d{2}:\d{2}$/),
-  payMode: z.enum(['deposit', 'full']),
+  payMode: z.enum(['deposit', 'full', 'later']),
   client: z.object({
     name: z.string().trim().min(2).max(100),
     email: z.email().max(200),
@@ -22,17 +23,25 @@ export async function POST(req: Request) {
   if (!parsed.success) return Response.json({ error: 'Revisa los datos del formulario.' }, { status: 400 })
   const input = parsed.data
 
-  const found = findPackage(input.packageId)
+  const user = await getUserByHandle(input.handle)
+  if (!user) return Response.json({ error: 'Perfil no encontrado.' }, { status: 404 })
+  const found = findPackage(user.services, input.packageId)
   if (!found) return Response.json({ error: 'Paquete no encontrado.' }, { status: 400 })
+  if (!enabledPayModes(user.settings).includes(input.payMode)) {
+    return Response.json({ error: 'Esa opción de pago no está disponible.' }, { status: 400 })
+  }
 
-  const slots = await availableSlots(input.date, found.pkg.durationMin)
+  const slots = await availableSlots(user, input.date, found.pkg.durationMin)
   if (!slots.includes(input.time)) {
     return Response.json({ error: 'Ese horario acaba de ocuparse. Elige otro, por favor.' }, { status: 409 })
   }
 
-  const amountDue = input.payMode === 'full' ? found.pkg.price : depositFor(found.pkg.price)
+  const amountDue = amountFor(input.payMode, found.pkg.price, user.settings.depositPercent)
+  const withoutPayment = input.payMode === 'later' || amountDue === 0
   const booking: Booking = {
-    id: newBookingId(input.date),
+    id: newBookingId(user.id, input.date),
+    userId: user.id,
+    handle: user.handle,
     createdAt: new Date().toISOString(),
     serviceId: found.service.id,
     serviceName: found.service.name,
@@ -42,16 +51,23 @@ export async function POST(req: Request) {
     time: input.time,
     durationMin: found.pkg.durationMin,
     price: found.pkg.price,
+    currency: user.settings.currency,
     payMode: input.payMode,
     amountDue,
     amountPaid: 0,
-    status: 'pending',
+    status: withoutPayment ? 'confirmed' : 'pending',
     client: input.client,
   }
   await saveBooking(booking)
 
+  if (withoutPayment) return Response.json({ id: booking.id, url: `/${user.handle}/confirmado?b=${booking.id}` })
+
   try {
-    const url = await createCheckout(booking)
+    const url = await createCheckout(booking, {
+      ownerName: user.displayName,
+      holdMinutes: user.settings.holdMinutes,
+      depositPercent: user.settings.depositPercent,
+    })
     return Response.json({ id: booking.id, url })
   } catch (err) {
     console.error(err)

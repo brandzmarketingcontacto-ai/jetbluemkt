@@ -2,8 +2,8 @@
 
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { useMemo, useState } from 'react'
-import { addDays, cap, isDateOpen, studioNow } from '@/lib/dates'
-import { studio } from '@/lib/studio'
+import { addDays, cap, isDateOpen, nowIn } from '@/lib/dates'
+import { platform, type Settings } from '@/lib/model'
 
 const WEEKDAYS = ['L', 'M', 'M', 'J', 'V', 'S', 'D']
 
@@ -11,12 +11,20 @@ function pad(n: number) {
   return String(n).padStart(2, '0')
 }
 
-export function Calendar({ value, onChange }: { value: string | null; onChange: (date: string) => void }) {
-  const today = useMemo(() => studioNow().date, [])
+export function Calendar({
+  value,
+  onChange,
+  settings,
+}: {
+  value: string | null
+  onChange: (date: string) => void
+  settings: Settings
+}) {
+  const today = useMemo(() => nowIn(settings.timeZone).date, [settings.timeZone])
   const [cursor, setCursor] = useState(() => {
     let start = value ?? today
     // Sin selección: abre en el mes del primer día con agenda disponible.
-    for (let i = 0; !value && i < studio.horizonDays && !isDateOpen(start); i++) start = addDays(today, i + 1)
+    for (let i = 0; !value && i < settings.horizonDays && !isDateOpen(start, settings); i++) start = addDays(today, i + 1)
     const [y, m] = start.split('-').map(Number)
     return { y, m }
   })
@@ -30,7 +38,7 @@ export function Calendar({ value, onChange }: { value: string | null; onChange: 
     return out
   }, [cursor])
 
-  const monthLabel = cap(new Intl.DateTimeFormat(studio.locale, { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(
+  const monthLabel = cap(new Intl.DateTimeFormat(platform.locale, { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(
     new Date(Date.UTC(cursor.y, cursor.m - 1, 15)),
   ).replace(' de ', ' '))
 
@@ -73,7 +81,7 @@ export function Calendar({ value, onChange }: { value: string | null; onChange: 
         ))}
         {cells.map((date, i) => {
           if (!date) return <span key={`e${i}`} />
-          const open = isDateOpen(date)
+          const open = isDateOpen(date, settings)
           const selected = value === date
           const isToday = date === today
           return (

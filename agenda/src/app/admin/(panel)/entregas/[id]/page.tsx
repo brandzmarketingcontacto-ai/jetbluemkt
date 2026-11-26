@@ -1,5 +1,6 @@
 import type { Metadata } from 'next'
 import { notFound } from 'next/navigation'
+import { requireUser } from '@/lib/auth'
 import { getBooking, getGallery } from '@/lib/db'
 import { storage } from '@/lib/storage'
 import { GalleryEditor, type EditorFile } from './GalleryEditor'
@@ -7,7 +8,8 @@ import { GalleryEditor, type EditorFile } from './GalleryEditor'
 export const metadata: Metadata = { title: 'Editar entrega' }
 
 export default async function EditGalleryPage({ params }: { params: Promise<{ id: string }> }) {
-  const gallery = await getGallery((await params).id)
+  const user = await requireUser()
+  const gallery = await getGallery(user.id, (await params).id)
   if (!gallery) notFound()
   const booking = gallery.bookingId ? await getBooking(gallery.bookingId) : null
 

@@ -3,7 +3,7 @@ import { notFound } from 'next/navigation'
 import { getBooking } from '@/lib/db'
 import { formatDateLong, formatTime } from '@/lib/dates'
 import { isDemoPayments } from '@/lib/env'
-import { formatMoney } from '@/lib/studio'
+import { formatMoney } from '@/lib/model'
 import { DemoPayForm } from './DemoPayForm'
 
 export const metadata: Metadata = { title: 'Pago' }
@@ -20,12 +20,12 @@ export default async function PagoDemoPage({ searchParams }: { searchParams: Pro
       <div className="card w-full max-w-md overflow-hidden">
         <div className="bg-ink p-7 text-paper">
           <p className="font-mono text-[11px] tracking-[0.18em] text-paper/50 uppercase">Checkout · modo demo</p>
-          <p className="mt-4 text-4xl font-semibold tracking-tight">{formatMoney(booking.amountDue)}</p>
+          <p className="mt-4 text-4xl font-semibold tracking-tight">{formatMoney(booking.amountDue, booking.currency)}</p>
           <p className="mt-2 text-sm text-paper/60">
             {booking.serviceName} · {booking.packageName} — {formatDateLong(booking.date)}, {formatTime(booking.time)}
           </p>
         </div>
-        <DemoPayForm bookingId={booking.id} email={booking.client.email} />
+        <DemoPayForm bookingId={booking.id} handle={booking.handle} email={booking.client.email} />
       </div>
     </div>
   )

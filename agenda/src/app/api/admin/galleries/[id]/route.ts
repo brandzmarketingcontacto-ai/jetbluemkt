@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { adminGuard, hashPin } from '@/lib/auth'
+import { hashPin, userOr401 } from '@/lib/auth'
 import { deleteGallery, getGallery, saveGallery, updateBooking } from '@/lib/db'
 
 type Ctx = { params: Promise<{ id: string }> }
@@ -16,11 +16,11 @@ const schema = z.object({
 })
 
 export async function PATCH(req: Request, ctx: Ctx) {
-  const denied = await adminGuard()
+  const { user, denied } = await userOr401()
   if (denied) return denied
   const parsed = schema.safeParse(await req.json().catch(() => null))
   if (!parsed.success) return Response.json({ error: 'Datos inválidos (el PIN debe tener 4–8 dígitos)' }, { status: 400 })
-  const gallery = await getGallery((await ctx.params).id)
+  const gallery = await getGallery(user.id, (await ctx.params).id)
   if (!gallery) return Response.json({ error: 'No encontrada' }, { status: 404 })
 
   const { pin, clientEmail, ...rest } = parsed.data
@@ -32,9 +32,9 @@ export async function PATCH(req: Request, ctx: Ctx) {
 }
 
 export async function DELETE(_req: Request, ctx: Ctx) {
-  const denied = await adminGuard()
+  const { user, denied } = await userOr401()
   if (denied) return denied
-  const gallery = await getGallery((await ctx.params).id)
+  const gallery = await getGallery(user.id, (await ctx.params).id)
   if (!gallery) return Response.json({ error: 'No encontrada' }, { status: 404 })
   await deleteGallery(gallery)
   if (gallery.bookingId) await updateBooking(gallery.bookingId, { galleryId: undefined })

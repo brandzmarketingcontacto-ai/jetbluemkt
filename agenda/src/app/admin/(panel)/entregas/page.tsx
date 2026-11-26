@@ -1,6 +1,7 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
 import { ImageIcon, Lock, Play } from 'lucide-react'
+import { requireUser } from '@/lib/auth'
 import { listGalleries } from '@/lib/db'
 import { formatDateShort } from '@/lib/dates'
 import { storage } from '@/lib/storage'
@@ -10,7 +11,8 @@ import { NewGallery } from './NewGallery'
 export const metadata: Metadata = { title: 'Entregas' }
 
 export default async function EntregasPage() {
-  const galleries = await listGalleries()
+  const user = await requireUser()
+  const galleries = await listGalleries(user.id)
   const items = await Promise.all(
     galleries.map(async (g) => {
       const cover = g.files.find((f) => f.id === g.coverId) ?? g.files.find((f) => f.thumbKey)

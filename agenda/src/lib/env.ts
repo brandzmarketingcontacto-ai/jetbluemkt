@@ -6,10 +6,6 @@ export function appSecret() {
   return process.env.APP_SECRET || DEV_SECRET
 }
 
-export function adminPassword() {
-  return process.env.ADMIN_PASSWORD || 'admin'
-}
-
 export function appUrl() {
   return (process.env.APP_URL || 'http://localhost:3000').replace(/\/$/, '')
 }
