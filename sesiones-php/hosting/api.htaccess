@@ -1,0 +1,9 @@
+# Todo lo que llegue a /api pasa por index.php
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+  RewriteRule ^index\.php$ - [L]
+  RewriteRule ^ index.php [L,QSA]
+</IfModule>
+<FilesMatch "^(config|config\.sample)\.php$">
+  Require all denied
+</FilesMatch>

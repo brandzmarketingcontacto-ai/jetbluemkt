@@ -1,0 +1,43 @@
+import { lazy, Suspense } from 'react'
+import { BrowserRouter, Route, Routes } from 'react-router'
+import { Loading, NotFound } from '@/components/Status'
+import { Entrar, Registro } from '@/pages/Auth'
+import { Confirmado, PagoDemo } from '@/pages/Booking'
+import { Home } from '@/pages/Home'
+import { ProfilePage } from '@/pages/Profile'
+
+// El panel y la galería se cargan aparte para que la tarjeta pública sea ligera.
+const admin = () => import('@/pages/Admin')
+const AdminLayout = lazy(() => admin().then((m) => ({ default: m.AdminLayout })))
+const AdminHome = lazy(() => admin().then((m) => ({ default: m.AdminHome })))
+const Entregas = lazy(() => admin().then((m) => ({ default: m.Entregas })))
+const EntregaEditor = lazy(() => admin().then((m) => ({ default: m.EntregaEditor })))
+const Perfil = lazy(() => admin().then((m) => ({ default: m.Perfil })))
+const Super = lazy(() => admin().then((m) => ({ default: m.Super })))
+const ClientGalleryPage = lazy(() => import('@/pages/ClientGalleryPage').then((m) => ({ default: m.ClientGalleryPage })))
+
+export function App() {
+  return (
+    <BrowserRouter>
+      <Suspense fallback={<Loading />}>
+      <Routes>
+        <Route path="/" element={<Home />} />
+        <Route path="/registro" element={<Registro />} />
+        <Route path="/entrar" element={<Entrar />} />
+        <Route path="/pago-demo" element={<PagoDemo />} />
+        <Route path="/g/:slug" element={<ClientGalleryPage />} />
+        <Route path="/admin" element={<AdminLayout />}>
+          <Route index element={<AdminHome />} />
+          <Route path="entregas" element={<Entregas />} />
+          <Route path="entregas/:id" element={<EntregaEditor />} />
+          <Route path="perfil" element={<Perfil />} />
+          <Route path="super" element={<Super />} />
+        </Route>
+        <Route path="/:handle" element={<ProfilePage />} />
+        <Route path="/:handle/confirmado" element={<Confirmado />} />
+        <Route path="*" element={<NotFound />} />
+      </Routes>
+      </Suspense>
+    </BrowserRouter>
+  )
+}

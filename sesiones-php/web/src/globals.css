@@ -1,0 +1,112 @@
+@import 'tailwindcss';
+
+@font-face {
+  font-family: 'Geist';
+  src: url('../node_modules/geist/dist/fonts/geist-sans/Geist-Variable.woff2') format('woff2');
+  font-weight: 100 900;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Geist Mono';
+  src: url('../node_modules/geist/dist/fonts/geist-mono/GeistMono-Variable.woff2') format('woff2');
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+@theme {
+  --font-sans: 'Geist', ui-sans-serif, system-ui, sans-serif;
+  --font-mono: 'Geist Mono', ui-monospace, monospace;
+
+  --color-ink: #0a0a0a;
+  --color-ink-soft: #262626;
+  --color-paper: #ffffff;
+  --color-mist: #f6f6f5;
+  --color-fog: #efefed;
+  --color-line: #e8e8e6;
+  --color-muted: #737373;
+  --color-subtle: #a3a3a3;
+  --color-ok: #16a34a;
+  --color-warn: #d97706;
+  --color-bad: #dc2626;
+
+  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+html {
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+  scroll-behavior: smooth;
+}
+
+body {
+  background: var(--color-paper);
+  color: var(--color-ink);
+  font-feature-settings: 'ss01', 'cv11';
+}
+
+::selection {
+  background: var(--color-ink);
+  color: var(--color-paper);
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-ink);
+  outline-offset: 2px;
+}
+
+@utility btn {
+  @apply inline-flex h-11 items-center justify-center gap-2 rounded-full px-5 text-[15px] font-medium transition-all duration-300 ease-(--ease-out-expo) select-none active:scale-[0.97] disabled:pointer-events-none disabled:opacity-40;
+}
+@utility btn-primary {
+  @apply btn bg-ink text-paper hover:bg-ink-soft;
+}
+@utility btn-ghost {
+  @apply btn border border-line bg-paper text-ink hover:border-ink;
+}
+@utility btn-sm {
+  @apply h-9 px-4 text-sm;
+}
+@utility input {
+  @apply h-12 w-full rounded-2xl border border-line bg-paper px-4 text-[15px] transition outline-none placeholder:text-subtle focus:border-ink focus:ring-4 focus:ring-ink/5;
+}
+@utility label {
+  @apply mb-2 block text-[13px] font-medium text-muted;
+}
+@utility card {
+  @apply rounded-3xl border border-line bg-paper;
+}
+@utility eyebrow {
+  @apply font-mono text-[11px] tracking-[0.18em] text-muted uppercase;
+}
+@utility chip {
+  @apply inline-flex h-7 items-center gap-1.5 rounded-full border border-line px-3 text-xs font-medium;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  scrollbar-width: none;
+}
+
+@keyframes shimmer {
+  to {
+    background-position: -200% 0;
+  }
+}
+.skeleton {
+  background: linear-gradient(90deg, var(--color-mist) 0%, var(--color-fog) 50%, var(--color-mist) 100%);
+  background-size: 200% 100%;
+  animation: shimmer 1.4s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

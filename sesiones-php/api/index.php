@@ -1,0 +1,684 @@
+<?php
+/**
+ * API de Sesiones (sesiones.site) — PHP 8 + MySQL + iDrive e2.
+ * Todas las peticiones /api/* llegan aquí (ver .htaccess).
+ */
+declare(strict_types=1);
+error_reporting(E_ALL);
+ini_set('display_errors', '0');
+
+require __DIR__ . '/lib/core.php';
+require __DIR__ . '/lib/storage.php';
+require __DIR__ . '/lib/data.php';
+
+set_exception_handler(function (Throwable $e) {
+    error_log('[sesiones] ' . $e->getMessage() . ' @ ' . $e->getFile() . ':' . $e->getLine());
+    json_out(['error' => 'Error del servidor', 'detail' => $e->getMessage()], 500);
+});
+
+$method = $_SERVER['REQUEST_METHOD'];
+$path = '/' . trim(preg_replace('#^.*?/api/?#', '', parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH)), '/');
+
+/* ───────────── Sesión y permisos ───────────── */
+
+function current_user(): ?array
+{
+    start_session();
+    $id = $_SESSION['uid'] ?? null;
+    $u = $id ? get_user($id) : null;
+    return $u && empty($u['suspended']) ? $u : null;
+}
+
+function require_user(): array
+{
+    $u = current_user();
+    if (!$u) fail('No autorizado', 401);
+    return $u;
+}
+
+function sa(): array { return config()['superadmin'] ?? []; }
+
+function is_super(?array $u): bool
+{
+    return $u && !empty(sa()['password']) && strtolower($u['email']) === strtolower(sa()['email'] ?? '');
+}
+
+function require_super(): array
+{
+    $u = current_user();
+    if (!is_super($u)) fail('Solo super admin', 403);
+    return $u;
+}
+
+function login_as(array $u): void
+{
+    start_session();
+    session_regenerate_id(true);
+    $_SESSION['uid'] = $u['id'];
+}
+
+function temp_password(): string { return rid(12, 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789'); }
+
+/* ───────────── Validación de perfil ───────────── */
+
+function clean_profile(array $in, array $user): array
+{
+    $handle = strtolower(str_in($in, 'handle', 40));
+    if (!valid_handle($handle)) fail('Ese link no es válido. Usa 3–30 letras, números o guiones.');
+    if ($handle !== $user['handle'] && handle_taken($handle, $user['id'])) fail('Ese link ya está en uso.', 409);
+    $name = str_in($in, 'displayName', 80);
+    if (mb_strlen($name) < 2) fail('Escribe tu nombre o el de tu marca.');
+    $email = str_in($in, 'contactEmail', 200);
+    if ($email !== '' && !filter_var($email, FILTER_VALIDATE_EMAIL)) fail('Correo de contacto inválido.');
+
+    $links = [];
+    foreach (array_slice((array)($in['links'] ?? []), 0, 10) as $l) {
+        $label = str_in((array)$l, 'label', 40);
+        $url = str_in((array)$l, 'url', 300);
+        if ($label === '' || $url === '') continue;
+        if (!preg_match('#^https?://#i', $url)) $url = "https://$url";
+        $links[] = ['label' => $label, 'url' => $url];
+    }
+    foreach (['avatarKey', 'coverKey'] as $k) {
+        if (!empty($in[$k]) && !str_starts_with((string)$in[$k], "profiles/{$user['id']}/")) fail('Imagen inválida');
+    }
+
+    $s = (array)($in['settings'] ?? []);
+    $int = fn($k, $min, $max) => max($min, min($max, (int)($s[$k] ?? $min)));
+    $hours = [];
+    $inHours = (array)($s['hours'] ?? []);
+    for ($d = 0; $d <= 6; $d++) {
+        $r = $inHours[$d] ?? $inHours[(string)$d] ?? null;
+        if (is_array($r) && count($r) === 2 && preg_match('/^\d{2}:\d{2}$/', (string)$r[0]) && preg_match('/^\d{2}:\d{2}$/', (string)$r[1])) {
+            if ($r[0] >= $r[1]) fail('Revisa el horario: la hora de cierre debe ser mayor a la de apertura.');
+            $hours[(string)$d] = [$r[0], $r[1]];
+        } else {
+            $hours[(string)$d] = null;
+        }
+    }
+    $pay = (array)($s['payOptions'] ?? []);
+    $payOptions = ['deposit' => !empty($pay['deposit']), 'full' => !empty($pay['full']), 'later' => !empty($pay['later'])];
+    if (!in_array(true, $payOptions, true)) $payOptions['later'] = true;
+    $tz = str_in($s, 'timeZone', 60);
+    if (!in_array($tz, timezone_identifiers_list(), true)) $tz = 'America/Mexico_City';
+    $currency = in_array($s['currency'] ?? '', CURRENCIES, true) ? $s['currency'] : 'mxn';
+    $step = in_array((int)($s['slotStepMin'] ?? 30), [15, 30, 60], true) ? (int)$s['slotStepMin'] : 30;
+
+    $services = [];
+    $seen = [];
+    foreach (array_slice((array)($in['services'] ?? []), 0, 8) as $sv) {
+        $sv = (array)$sv;
+        $pkgs = [];
+        foreach (array_slice((array)($sv['packages'] ?? []), 0, 8) as $p) {
+            $p = (array)$p;
+            $pid = preg_replace('/[^a-z0-9-]/', '', strtolower((string)($p['id'] ?? ''))) ?: 'pkg-' . rid(6);
+            if (isset($seen[$pid])) $pid .= '-' . rid(4);
+            $seen[$pid] = true;
+            $features = array_values(array_filter(array_map(fn($f) => mb_substr(trim((string)$f), 0, 80), array_slice((array)($p['features'] ?? []), 0, 12))));
+            $pkgs[] = [
+                'id' => $pid,
+                'name' => str_in($p, 'name', 60) ?: 'Paquete',
+                'durationMin' => max(15, min(1440, (int)($p['durationMin'] ?? 60))),
+                'price' => max(0, (int)($p['price'] ?? 0)),
+                'features' => $features,
+                'popular' => !empty($p['popular']),
+            ];
+        }
+        if (!$pkgs) continue;
+        $services[] = [
+            'id' => preg_replace('/[^a-z0-9-]/', '', strtolower((string)($sv['id'] ?? ''))) ?: 'srv-' . rid(6),
+            'name' => str_in($sv, 'name', 60) ?: 'Servicio',
+            'description' => str_in($sv, 'description', 200),
+            'packages' => $pkgs,
+        ];
+    }
+    if (!$services) fail('Agrega al menos un servicio con un paquete.');
+
+    return array_merge($user, [
+        'handle' => $handle,
+        'displayName' => $name,
+        'kind' => ($in['kind'] ?? '') === 'brand' ? 'brand' : 'personal',
+        'bio' => str_in($in, 'bio', 400),
+        'city' => str_in($in, 'city', 80),
+        'contactEmail' => $email,
+        'phone' => str_in($in, 'phone', 40),
+        'instagram' => str_in($in, 'instagram', 60),
+        'whatsapp' => str_in($in, 'whatsapp', 30),
+        'links' => $links,
+        'avatarKey' => $in['avatarKey'] ?? ($user['avatarKey'] ?? null),
+        'coverKey' => $in['coverKey'] ?? ($user['coverKey'] ?? null),
+        'settings' => [
+            'payOptions' => $payOptions,
+            'timeZone' => $tz,
+            'currency' => $currency,
+            'depositPercent' => $int('depositPercent', 1, 100),
+            'holdMinutes' => $int('holdMinutes', 10, 240),
+            'bufferMin' => $int('bufferMin', 0, 240),
+            'slotStepMin' => $step,
+            'minLeadHours' => $int('minLeadHours', 0, 720),
+            'horizonDays' => $int('horizonDays', 7, 365),
+            'hours' => (object)$hours,
+            'blockedDates' => array_values(array_filter((array)($s['blockedDates'] ?? []), fn($d) => is_string($d) && preg_match('/^\d{4}-\d{2}-\d{2}$/', $d))),
+        ],
+        'services' => $services,
+    ]);
+}
+
+function gallery_owned(array $user, string $id): array
+{
+    $g = get_gallery($user['id'], $id);
+    if (!$g) fail('No encontrada', 404);
+    return $g;
+}
+
+/* ───────────── Rutas ───────────── */
+
+$routes = [];
+function route(string $m, string $pattern, callable $fn): void { $GLOBALS['routes'][] = [$m, "#^$pattern$#", $fn]; }
+
+route('GET', '/health', function () {
+    $out = ['ok' => true];
+    try {
+        $n = (int)q('SELECT COUNT(*) AS n FROM users')->fetch()['n'];
+        $out['database'] = ['kind' => 'mysql', 'users' => $n];
+    } catch (Throwable $e) {
+        $out['ok'] = false;
+        $out['database'] = ['error' => $e->getMessage()];
+    }
+    try {
+        storage_list('profiles/__health__/');
+        $out['storage'] = ['kind' => storage_kind(), 'ok' => true, 'cors' => storage_ensure_cors()];
+    } catch (Throwable $e) {
+        $out['ok'] = false;
+        $out['storage'] = ['kind' => storage_kind(), 'error' => $e->getMessage()];
+    }
+    $out['php'] = PHP_VERSION;
+    json_out($out, $out['ok'] ? 200 : 500);
+});
+
+route('GET', '/local-storage', fn() => handle_local_storage());
+route('PUT', '/local-storage', fn() => handle_local_storage());
+
+/* Sesión */
+
+route('GET', '/me', function () {
+    $u = current_user();
+    if (!$u) json_out(['user' => null]);
+    json_out(['user' => public_profile($u) + ['email' => $u['email'], 'isSuper' => is_super($u)], 'images' => profile_images($u)]);
+});
+
+route('POST', '/auth/signup', function () {
+    $b = body();
+    $name = str_in($b, 'displayName', 80);
+    $handle = strtolower(str_in($b, 'handle', 40));
+    $email = strtolower(str_in($b, 'email', 200));
+    $password = (string)($b['password'] ?? '');
+    if (mb_strlen($name) < 2 || !filter_var($email, FILTER_VALIDATE_EMAIL) || strlen($password) < 8) {
+        fail('Revisa los datos. La contraseña debe tener al menos 8 caracteres.');
+    }
+    if (!valid_handle($handle)) fail('Ese link no es válido. Usa 3–30 letras, números o guiones.');
+    if (handle_taken($handle)) fail('Ese link ya está en uso.', 409);
+    if ($email === strtolower(sa()['email'] ?? '') || get_user_by_email($email)) fail('Ya existe una cuenta con ese correo.', 409);
+    $u = build_user($name, (string)($b['kind'] ?? 'personal'), $handle, $email, $password);
+    insert_user($u);
+    login_as($u);
+    json_out(['ok' => true]);
+});
+
+route('POST', '/auth/login', function () {
+    $b = body();
+    $id = strtolower(str_in($b, 'email', 200));
+    $password = (string)($b['password'] ?? '');
+    $sa = sa();
+    $isSuper = !empty($sa['password']) && ($id === strtolower($sa['user'] ?? 'admin') || $id === strtolower($sa['email'] ?? ''));
+    if ($isSuper) $id = strtolower($sa['email']);
+    $u = $id ? get_user_by_email($id) : null;
+
+    if ($isSuper && hash_equals((string)$sa['password'], $password)) {
+        if (!$u) {
+            $handle = 'sesiones';
+            foreach (['sesiones', 'sesiones-studio', 'sesiones-admin'] as $h) if (!handle_taken($h)) { $handle = $h; break; }
+            $u = build_user('Sesiones', 'brand', $handle, $id, $password);
+            insert_user($u);
+        } elseif (!password_verify($password, $u['passwordHash'])) {
+            $u['passwordHash'] = password_hash($password, PASSWORD_DEFAULT);
+            $u['suspended'] = false;
+            save_user($u);
+        }
+    } elseif (!$u || $password === '' || !password_verify($password, $u['passwordHash'])) {
+        usleep(400000);
+        fail('Usuario o contraseña incorrectos', 401);
+    }
+    if (!empty($u['suspended'])) fail('Esta cuenta está desactivada. Contacta al administrador.', 403);
+    login_as($u);
+    json_out(['ok' => true]);
+});
+
+route('POST', '/auth/logout', function () {
+    start_session();
+    $_SESSION = [];
+    session_destroy();
+    json_out(['ok' => true]);
+});
+
+route('GET', '/handles', function () {
+    $h = strtolower((string)($_GET['h'] ?? ''));
+    if (!valid_handle($h)) json_out(['available' => false, 'reason' => 'invalid']);
+    $me = current_user();
+    $taken = handle_taken($h, $me['id'] ?? null);
+    json_out(['available' => !$taken, 'reason' => $taken ? 'taken' : null]);
+});
+
+/* Público: tarjeta, disponibilidad y reservas */
+
+route('GET', '/profiles/([a-z0-9-]+)', function ($handle) {
+    $u = get_user_by_handle($handle);
+    if (!$u) fail('Perfil no encontrado', 404);
+    json_out(['profile' => public_profile($u), 'images' => profile_images($u)]);
+});
+
+route('GET', '/vcard/([a-z0-9-]+)', function ($handle) {
+    $u = get_user_by_handle($handle);
+    if (!$u) fail('No encontrado', 404);
+    $esc = fn($s) => str_replace(["\\", ',', ';', "\n"], ["\\\\", '\,', '\;', '\n'], (string)$s);
+    $lines = array_filter([
+        'BEGIN:VCARD', 'VERSION:3.0',
+        'FN:' . $esc($u['displayName']),
+        $u['kind'] === 'brand' ? 'ORG:' . $esc($u['displayName']) : 'N:' . $esc($u['displayName']) . ';;;;',
+        $u['whatsapp'] ? 'TEL;TYPE=CELL:' . $esc($u['whatsapp']) : null,
+        $u['phone'] && $u['phone'] !== $u['whatsapp'] ? 'TEL;TYPE=WORK:' . $esc($u['phone']) : null,
+        $u['contactEmail'] ? 'EMAIL:' . $esc($u['contactEmail']) : null,
+        'URL:' . app_url() . '/' . $u['handle'],
+        $u['city'] ? 'ADR;TYPE=WORK:;;;' . $esc($u['city']) . ';;;' : null,
+        $u['bio'] ? 'NOTE:' . $esc($u['bio']) : null,
+        'END:VCARD',
+    ]);
+    header('Content-Type: text/vcard; charset=utf-8');
+    header('Content-Disposition: attachment; filename="' . $u['handle'] . '.vcf"');
+    echo implode("\r\n", $lines);
+    exit;
+});
+
+route('GET', '/availability', function () {
+    $date = (string)($_GET['date'] ?? '');
+    $u = get_user_by_handle((string)($_GET['u'] ?? ''));
+    $found = $u ? find_package($u['services'], (string)($_GET['package'] ?? '')) : null;
+    if (!$u || !$found || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $date)) fail('Parámetros inválidos');
+    json_out(['slots' => available_slots($u, $date, (int)$found[1]['durationMin'])]);
+});
+
+route('POST', '/bookings', function () {
+    $b = body();
+    $u = get_user_by_handle(str_in($b, 'handle', 40));
+    if (!$u) fail('Perfil no encontrado.', 404);
+    $found = find_package($u['services'], str_in($b, 'packageId', 60));
+    if (!$found) fail('Paquete no encontrado.');
+    [$service, $pkg] = $found;
+    $date = str_in($b, 'date', 10);
+    $time = str_in($b, 'time', 5);
+    $payMode = str_in($b, 'payMode', 10);
+    $c = (array)($b['client'] ?? []);
+    $client = ['name' => str_in($c, 'name', 100), 'email' => str_in($c, 'email', 200), 'phone' => str_in($c, 'phone', 40), 'notes' => str_in($c, 'notes', 1000)];
+    if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $date) || !preg_match('/^\d{2}:\d{2}$/', $time)
+        || mb_strlen($client['name']) < 2 || !filter_var($client['email'], FILTER_VALIDATE_EMAIL) || mb_strlen($client['phone']) < 6) {
+        fail('Revisa los datos del formulario.');
+    }
+    if (!in_array($payMode, enabled_pay_modes($u['settings']), true)) fail('Esa opción de pago no está disponible.');
+
+    $amountDue = amount_for($payMode, (int)$pkg['price'], (int)$u['settings']['depositPercent']);
+    $withoutPayment = $payMode === 'later' || $amountDue === 0;
+    $booking = [
+        'id' => new_booking_id($u['id'], $date), 'userId' => $u['id'], 'handle' => $u['handle'], 'createdAt' => now_iso(),
+        'serviceId' => $service['id'], 'serviceName' => $service['name'], 'packageId' => $pkg['id'], 'packageName' => $pkg['name'],
+        'date' => $date, 'time' => $time, 'durationMin' => (int)$pkg['durationMin'], 'price' => (int)$pkg['price'],
+        'currency' => $u['settings']['currency'], 'payMode' => $payMode, 'amountDue' => $amountDue, 'amountPaid' => 0,
+        'status' => $withoutPayment ? 'confirmed' : 'pending', 'client' => $client,
+    ];
+
+    // Candado por fotógrafo para que dos clientes no tomen el mismo horario.
+    $lock = 'sesiones_' . $u['id'];
+    q('SELECT GET_LOCK(?, 10)', [$lock]);
+    try {
+        if (!in_array($time, available_slots($u, $date, (int)$pkg['durationMin']), true)) {
+            fail('Ese horario acaba de ocuparse. Elige otro, por favor.', 409);
+        }
+        save_booking($booking);
+    } finally {
+        q('SELECT RELEASE_LOCK(?)', [$lock]);
+    }
+    $url = $withoutPayment ? "/{$u['handle']}/confirmado?b={$booking['id']}" : "/pago-demo?b={$booking['id']}";
+    json_out(['id' => $booking['id'], 'url' => $url]);
+});
+
+route('GET', '/bookings/([0-9a-z-]+)', function ($id) {
+    $b = get_booking($id);
+    if (!$b) fail('No encontrada', 404);
+    $owner = get_user($b['userId']);
+    $pub = $b;
+    unset($pub['client']['email'], $pub['client']['phone'], $pub['client']['notes'], $pub['paymentRef']);
+    json_out(['booking' => $pub, 'owner' => $owner ? ['handle' => $owner['handle'], 'displayName' => $owner['displayName'], 'timeZone' => $owner['settings']['timeZone']] + profile_images($owner) : null]);
+});
+
+route('POST', '/bookings/([0-9a-z-]+)/demo-pay', function ($id) {
+    $b = get_booking($id);
+    if (!$b) fail('Reserva no encontrada', 404);
+    if ($b['status'] === 'pending') update_booking($id, ['status' => 'paid', 'amountPaid' => $b['amountDue'], 'paymentRef' => 'demo_' . time()]);
+    json_out(['ok' => true]);
+});
+
+/* Galería del cliente */
+
+route('GET', '/g/([0-9A-Za-z]{12})', function ($slug) {
+    $g = get_gallery_by_slug($slug);
+    if (!$g || empty($g['published'])) fail('No encontrada', 404);
+    $owner = get_user($g['userId']);
+    if (!$owner || !empty($owner['suspended'])) fail('No encontrada', 404);
+    start_session();
+    if (!empty($g['pinHash']) && !in_array($slug, $_SESSION['galleries'] ?? [], true)) {
+        json_out(['locked' => true, 'title' => $g['title'], 'clientName' => $g['clientName']]);
+    }
+    $files = array_map(fn($f) => [
+        'id' => $f['id'], 'name' => $f['name'], 'type' => $f['type'], 'size' => $f['size'],
+        'width' => $f['width'] ?? null, 'height' => $f['height'] ?? null, 'duration' => $f['duration'] ?? null,
+        'thumb' => !empty($f['thumbKey']) ? download_url($f['thumbKey']) : ($f['type'] === 'image' ? download_url($f['key']) : null),
+        'src' => download_url($f['key']),
+        'download' => !empty($g['allowDownload']) ? download_url($f['key'], $f['name']) : null,
+    ], $g['files']);
+    json_out([
+        'locked' => false,
+        'title' => $g['title'], 'clientName' => $g['clientName'], 'message' => $g['message'] ?? '', 'date' => $g['createdAt'],
+        'coverId' => $g['coverId'] ?? null, 'allowDownload' => !empty($g['allowDownload']), 'files' => $files,
+        'studioName' => $owner['displayName'], 'studioEmail' => $owner['contactEmail'], 'ownerHandle' => $owner['handle'],
+    ]);
+});
+
+route('POST', '/g/([0-9A-Za-z]{12})/unlock', function ($slug) {
+    $g = get_gallery_by_slug($slug);
+    if (!$g || empty($g['published'])) fail('No encontrada', 404);
+    $pin = (string)(body()['pin'] ?? '');
+    if (empty($g['pinHash']) || !password_verify($pin, $g['pinHash'])) {
+        usleep(400000);
+        fail('PIN incorrecto', 401);
+    }
+    start_session();
+    $_SESSION['galleries'] = array_values(array_unique(array_merge($_SESSION['galleries'] ?? [], [$slug])));
+    json_out(['ok' => true]);
+});
+
+/* Panel del fotógrafo */
+
+route('GET', '/admin/bookings', function () {
+    $u = require_user();
+    $galleries = q('SELECT COUNT(*) AS n FROM galleries WHERE user_id = ?', [$u['id']])->fetch();
+    json_out([
+        'bookings' => list_bookings($u['id']),
+        'galleryCount' => (int)$galleries['n'],
+        'handle' => $u['handle'], 'currency' => $u['settings']['currency'],
+        'timeZone' => $u['settings']['timeZone'], 'depositPercent' => (int)$u['settings']['depositPercent'],
+    ]);
+});
+
+route('PATCH', '/admin/bookings/([0-9a-z-]+)', function ($id) {
+    $u = require_user();
+    $b = get_booking($id);
+    if (!$b || $b['userId'] !== $u['id']) fail('No encontrada', 404);
+    $in = body();
+    $patch = [];
+    if (isset($in['status']) && in_array($in['status'], ['pending', 'confirmed', 'paid', 'completed', 'cancelled'], true)) $patch['status'] = $in['status'];
+    if (isset($in['amountPaid'])) $patch['amountPaid'] = max(0, (int)$in['amountPaid']);
+    json_out(['booking' => update_booking($id, $patch)]);
+});
+
+route('GET', '/admin/galleries', function () {
+    $u = require_user();
+    $out = [];
+    foreach (list_galleries($u['id']) as $g) {
+        $cover = null;
+        foreach ($g['files'] as $f) if ($f['id'] === ($g['coverId'] ?? null)) $cover = $f;
+        if (!$cover) foreach ($g['files'] as $f) if (!empty($f['thumbKey'])) { $cover = $f; break; }
+        $out[] = [
+            'id' => $g['id'], 'slug' => $g['slug'], 'title' => $g['title'], 'clientName' => $g['clientName'],
+            'createdAt' => $g['createdAt'], 'published' => !empty($g['published']), 'hasPin' => !empty($g['pinHash']),
+            'photos' => count(array_filter($g['files'], fn($f) => $f['type'] === 'image')),
+            'videos' => count(array_filter($g['files'], fn($f) => $f['type'] === 'video')),
+            'coverUrl' => $cover ? download_url($cover['thumbKey'] ?? $cover['key']) : null,
+        ];
+    }
+    json_out(['galleries' => $out]);
+});
+
+route('POST', '/admin/galleries', function () {
+    $u = require_user();
+    $b = body();
+    $title = str_in($b, 'title', 120);
+    $clientName = str_in($b, 'clientName', 120);
+    if ($title === '' || $clientName === '') fail('Escribe el título y el cliente.');
+    $booking = !empty($b['bookingId']) ? get_booking((string)$b['bookingId']) : null;
+    if ($booking && $booking['userId'] !== $u['id']) $booking = null;
+    if ($booking && !empty($booking['galleryId'])) json_out(['id' => $booking['galleryId']]);
+    $email = str_in($b, 'clientEmail', 200);
+    $g = [
+        'id' => 'g' . rid(), 'userId' => $u['id'], 'slug' => slug_id(), 'title' => $title, 'clientName' => $clientName,
+        'clientEmail' => filter_var($email, FILTER_VALIDATE_EMAIL) ? $email : null, 'message' => str_in($b, 'message', 1000),
+        'bookingId' => $booking['id'] ?? null, 'published' => true, 'allowDownload' => true,
+        'createdAt' => now_iso(), 'updatedAt' => now_iso(), 'files' => [],
+    ];
+    save_gallery($g);
+    if ($booking) update_booking($booking['id'], ['galleryId' => $g['id']]);
+    json_out(['id' => $g['id']]);
+});
+
+route('GET', '/admin/galleries/(g[0-9a-z]{10})', function ($id) {
+    $u = require_user();
+    $g = gallery_owned($u, $id);
+    $booking = !empty($g['bookingId']) ? get_booking($g['bookingId']) : null;
+    $files = array_map(fn($f) => $f + ['thumbUrl' => !empty($f['thumbKey']) ? download_url($f['thumbKey']) : ($f['type'] === 'image' ? download_url($f['key']) : null)], $g['files']);
+    $meta = $g;
+    unset($meta['files'], $meta['pinHash']);
+    $meta['hasPin'] = !empty($g['pinHash']);
+    json_out([
+        'gallery' => $meta, 'files' => $files,
+        'bookingLabel' => $booking ? "{$booking['serviceName']} · {$booking['packageName']} — {$booking['date']}" : null,
+    ]);
+});
+
+route('PATCH', '/admin/galleries/(g[0-9a-z]{10})', function ($id) {
+    $u = require_user();
+    $g = gallery_owned($u, $id);
+    $in = body();
+    foreach (['title' => 120, 'clientName' => 120, 'message' => 1000] as $k => $max) {
+        if (array_key_exists($k, $in)) {
+            $v = str_in($in, $k, $max);
+            if ($v === '' && $k !== 'message') fail('Ese campo no puede quedar vacío.');
+            $g[$k] = $v;
+        }
+    }
+    if (array_key_exists('clientEmail', $in)) {
+        $e = str_in($in, 'clientEmail', 200);
+        if ($e !== '' && !filter_var($e, FILTER_VALIDATE_EMAIL)) fail('Correo inválido.');
+        $g['clientEmail'] = $e ?: null;
+    }
+    foreach (['published', 'allowDownload'] as $k) if (array_key_exists($k, $in)) $g[$k] = (bool)$in[$k];
+    if (array_key_exists('coverId', $in)) $g['coverId'] = (string)$in['coverId'];
+    if (array_key_exists('pin', $in)) {
+        if ($in['pin'] === null) unset($g['pinHash']);
+        elseif (preg_match('/^\d{4,8}$/', (string)$in['pin'])) $g['pinHash'] = password_hash((string)$in['pin'], PASSWORD_DEFAULT);
+        else fail('El PIN debe tener 4–8 dígitos.');
+    }
+    save_gallery($g);
+    json_out(['ok' => true]);
+});
+
+route('DELETE', '/admin/galleries/(g[0-9a-z]{10})', function ($id) {
+    $u = require_user();
+    $g = gallery_owned($u, $id);
+    storage_delete_prefix(gallery_prefix($g));
+    q('DELETE FROM galleries WHERE id = ?', [$g['id']]);
+    if (!empty($g['bookingId'])) update_booking($g['bookingId'], ['galleryId' => null]);
+    json_out(['ok' => true]);
+});
+
+route('POST', '/admin/galleries/(g[0-9a-z]{10})/upload', function ($id) {
+    $u = require_user();
+    $g = gallery_owned($u, $id);
+    try { storage_ensure_cors(); } catch (Throwable $e) { error_log('[sesiones] CORS: ' . $e->getMessage()); }
+    $b = body();
+    $name = str_in($b, 'name', 255);
+    if ($name === '') fail('Archivo inválido');
+    $fileId = rid();
+    $safe = substr(preg_replace('/-+/', '-', preg_replace('/[^\w.-]+/', '-', $name)), -80);
+    $key = gallery_prefix($g) . "$fileId-$safe";
+    $res = ['fileId' => $fileId, 'key' => $key, 'uploadUrl' => upload_url($key)];
+    if (!empty($b['withThumb'])) {
+        $res['thumbKey'] = gallery_prefix($g) . "thumbs/$fileId.webp";
+        $res['thumbUploadUrl'] = upload_url($res['thumbKey']);
+    }
+    json_out($res);
+});
+
+route('POST', '/admin/galleries/(g[0-9a-z]{10})/files', function ($id) {
+    $u = require_user();
+    $prefix = null;
+    $added = [];
+    // Bloquea la fila para que subidas simultáneas no se pisen.
+    $pdo = db();
+    $pdo->beginTransaction();
+    $r = q('SELECT data FROM galleries WHERE id = ? AND user_id = ? FOR UPDATE', [$id, $u['id']])->fetch();
+    if (!$r) { $pdo->rollBack(); fail('No encontrada', 404); }
+    $g = dec($r['data']);
+    $prefix = gallery_prefix($g);
+    $existing = array_column($g['files'], 'id');
+    foreach (array_slice((array)(body()['files'] ?? []), 0, 200) as $f) {
+        $f = (array)$f;
+        if (!preg_match('/^[0-9a-z]{10}$/', (string)($f['id'] ?? '')) || in_array($f['id'], $existing, true)) continue;
+        if (!str_starts_with((string)($f['key'] ?? ''), $prefix)) continue;
+        if (!empty($f['thumbKey']) && !str_starts_with((string)$f['thumbKey'], $prefix)) continue;
+        $item = [
+            'id' => $f['id'], 'key' => $f['key'], 'thumbKey' => $f['thumbKey'] ?? null,
+            'name' => mb_substr((string)($f['name'] ?? 'archivo'), 0, 255),
+            'type' => in_array($f['type'] ?? '', ['image', 'video'], true) ? $f['type'] : 'other',
+            'mime' => mb_substr((string)($f['mime'] ?? ''), 0, 120), 'size' => max(0, (int)($f['size'] ?? 0)),
+            'width' => isset($f['width']) ? (int)$f['width'] : null, 'height' => isset($f['height']) ? (int)$f['height'] : null,
+            'duration' => isset($f['duration']) ? (int)$f['duration'] : null, 'uploadedAt' => now_iso(),
+        ];
+        $g['files'][] = $item;
+        $added[] = $item;
+    }
+    if (empty($g['coverId'])) foreach ($g['files'] as $f) if ($f['type'] === 'image') { $g['coverId'] = $f['id']; break; }
+    $g['updatedAt'] = now_iso();
+    q('UPDATE galleries SET data = ? WHERE id = ?', [enc($g), $g['id']]);
+    $pdo->commit();
+    json_out(['files' => $added]);
+});
+
+route('DELETE', '/admin/galleries/(g[0-9a-z]{10})/files', function ($id) {
+    $u = require_user();
+    $g = gallery_owned($u, $id);
+    $fileId = (string)($_GET['fileId'] ?? '');
+    $file = null;
+    foreach ($g['files'] as $f) if ($f['id'] === $fileId) $file = $f;
+    if (!$file) fail('Archivo no encontrado', 404);
+    storage_delete($file['key']);
+    if (!empty($file['thumbKey'])) storage_delete($file['thumbKey']);
+    $g['files'] = array_values(array_filter($g['files'], fn($f) => $f['id'] !== $fileId));
+    if (($g['coverId'] ?? null) === $fileId) {
+        $g['coverId'] = null;
+        foreach ($g['files'] as $f) if ($f['type'] === 'image') { $g['coverId'] = $f['id']; break; }
+    }
+    save_gallery($g);
+    json_out(['ok' => true]);
+});
+
+route('GET', '/admin/profile', function () {
+    $u = require_user();
+    json_out(['profile' => public_profile($u), 'images' => profile_images($u)]);
+});
+
+route('PATCH', '/admin/profile', function () {
+    $u = require_user();
+    $next = clean_profile(body(), $u);
+    save_user($next);
+    $next = normalize_user($next);
+    json_out(['profile' => public_profile($next), 'images' => profile_images($next)]);
+});
+
+route('POST', '/admin/profile/image', function () {
+    $u = require_user();
+    $kind = (string)(body()['kind'] ?? '');
+    if (!in_array($kind, ['avatar', 'cover'], true)) fail('Tipo inválido');
+    try { storage_ensure_cors(); } catch (Throwable $e) { error_log('[sesiones] CORS: ' . $e->getMessage()); }
+    $key = "profiles/{$u['id']}/$kind-" . rid() . '.webp';
+    json_out(['key' => $key, 'uploadUrl' => upload_url($key)]);
+});
+
+/* Super admin */
+
+route('GET', '/super/users', function () {
+    require_super();
+    $counts = ['bookings' => [], 'galleries' => []];
+    foreach (q('SELECT user_id, COUNT(*) AS n FROM bookings GROUP BY user_id')->fetchAll() as $r) $counts['bookings'][$r['user_id']] = (int)$r['n'];
+    foreach (q('SELECT user_id, COUNT(*) AS n FROM galleries GROUP BY user_id')->fetchAll() as $r) $counts['galleries'][$r['user_id']] = (int)$r['n'];
+    $rows = [];
+    foreach (q('SELECT data FROM users ORDER BY created_at DESC')->fetchAll() as $r) {
+        $u = dec($r['data']);
+        $rows[] = [
+            'id' => $u['id'], 'handle' => $u['handle'], 'displayName' => $u['displayName'], 'kind' => $u['kind'],
+            'email' => $u['email'], 'createdAt' => $u['createdAt'], 'suspended' => !empty($u['suspended']),
+            'isSuper' => is_super($u), 'bookings' => $counts['bookings'][$u['id']] ?? 0, 'galleries' => $counts['galleries'][$u['id']] ?? 0,
+        ];
+    }
+    json_out(['users' => $rows]);
+});
+
+route('POST', '/super/users', function () {
+    require_super();
+    $b = body();
+    $name = str_in($b, 'displayName', 80);
+    $handle = strtolower(str_in($b, 'handle', 40));
+    $email = strtolower(str_in($b, 'email', 200));
+    $password = (string)($b['password'] ?? '');
+    if (mb_strlen($name) < 2 || !filter_var($email, FILTER_VALIDATE_EMAIL)) fail('Revisa el nombre y el correo.');
+    if ($password !== '' && strlen($password) < 8) fail('La contraseña debe tener al menos 8 caracteres.');
+    if (!valid_handle($handle)) fail('Link inválido. Usa 3–30 letras, números o guiones.');
+    if (handle_taken($handle)) fail('Ese link ya está en uso.', 409);
+    if ($email === strtolower(sa()['email'] ?? '') || get_user_by_email($email)) fail('Ya existe una cuenta con ese correo.', 409);
+    $password = $password ?: temp_password();
+    $u = build_user($name, (string)($b['kind'] ?? 'personal'), $handle, $email, $password);
+    insert_user($u);
+    json_out([
+        'user' => ['id' => $u['id'], 'handle' => $u['handle'], 'displayName' => $u['displayName'], 'kind' => $u['kind'], 'email' => $u['email'], 'createdAt' => $u['createdAt']],
+        'password' => $password,
+    ]);
+});
+
+route('PATCH', '/super/users/(u[0-9a-z]{10})', function ($id) {
+    require_super();
+    $u = get_user($id);
+    if (!$u) fail('No encontrado', 404);
+    if (is_super($u)) fail('No puedes desactivar al super admin.');
+    $u['suspended'] = !empty(body()['suspended']);
+    save_user($u);
+    json_out(['ok' => true]);
+});
+
+route('POST', '/super/users/(u[0-9a-z]{10})/password', function ($id) {
+    require_super();
+    $u = get_user($id);
+    if (!$u) fail('No encontrado', 404);
+    if (is_super($u)) fail('La contraseña del super admin se cambia en api/config.php.');
+    $password = temp_password();
+    $u['passwordHash'] = password_hash($password, PASSWORD_DEFAULT);
+    save_user($u);
+    json_out(['password' => $password]);
+});
+
+/* ───────────── Despacho ───────────── */
+
+foreach ($routes as [$m, $re, $fn]) {
+    if ($m === $method && preg_match($re, $path, $mm)) {
+        array_shift($mm);
+        $fn(...$mm);
+        exit;
+    }
+}
+fail('Ruta no encontrada', 404);

@@ -1,0 +1,6 @@
+node_modules
+web/node_modules
+dist
+api/config.php
+storage
+*.zip

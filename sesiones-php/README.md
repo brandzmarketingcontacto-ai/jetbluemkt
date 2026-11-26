@@ -1,0 +1,41 @@
+# Sesiones (sesiones.site) — versión HTML + PHP para Hostinger
+
+Misma app (tarjeta digital, reservas con o sin pago, entregas con galería, panel y super admin),
+lista para **subir a `public_html`** en un hosting PHP + MySQL.
+
+```
+sesiones-php/
+├── web/        Frontend (React → se compila a HTML/CSS/JS estático)
+├── api/        Backend PHP 8 + MySQL + iDrive e2 (firma S3 en PHP puro, sin librerías)
+├── hosting/    .htaccess
+└── build.sh    Genera dist/public_html (lo que se sube)
+```
+
+## Subir a Hostinger
+
+1. Descomprime `sesiones-public_html.zip` **dentro de `public_html`** (Administrador de archivos → Subir → Extraer).
+   Debe quedar `public_html/index.html`, `public_html/.htaccess`, `public_html/api/…`, `public_html/assets/…`.
+2. Borra cualquier `index.php` / `default.php` viejo que tuviera `public_html`.
+3. Abre `https://sesiones.site/api/health` → debe decir `"ok": true`.
+   - Error de base de datos → en `api/config.php` cambia `db.host` por el host que muestra hPanel → Bases de datos.
+4. Entra en `https://sesiones.site/entrar` con el usuario `admin` (super admin).
+
+Las tablas de MySQL se crean solas en la primera petición.
+
+## Rutas y .htaccess
+
+- `/api/*` → `api/index.php`
+- Archivos que existen (`/assets/…`, `/icon.svg`) → se sirven directo
+- Todo lo demás (`/tu-link`, `/admin`, `/g/…`, `/registro`) → `index.html`
+- `api/config.php`, `api/lib/` y `storage/` no son accesibles desde el navegador.
+
+## Desarrollo
+
+```bash
+cp api/config.sample.php api/config.php   # y llena los datos
+./build.sh
+php -S 127.0.0.1:8080 -t dist/public_html dev-router.php
+```
+
+Requisitos del hosting: PHP 8.1+ con `pdo_mysql`, `curl` y `mbstring` (Hostinger los trae).
+Stripe: pendiente; las reservas con pago usan un checkout de demostración.
