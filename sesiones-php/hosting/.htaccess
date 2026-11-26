@@ -1,53 +1,30 @@
 # Sesiones — sesiones.site (Hostinger, public_html)
 # /api/*  → api/index.php (PHP + MySQL)
 # Archivos que existen (assets, íconos) → se sirven tal cual
-# Cualquier otra ruta (/tu-link, /admin, /g/…) → index.html (la app decide qué mostrar)
-# Así nunca aparece el 404 de Hostinger en las rutas de la app.
+# Cualquier otra ruta (/tu-link, /admin, /entrar, /g/…) → index.html
+# HTTPS y www los maneja Hostinger (hPanel → SSL), por eso no se redirigen aquí.
 
 Options -Indexes
 DirectoryIndex index.html
-AddDefaultCharset UTF-8
 
-<IfModule mod_rewrite.c>
-  RewriteEngine On
-  RewriteBase /
+RewriteEngine On
+RewriteBase /
 
-  # http → https
-  RewriteCond %{HTTPS} !=on
-  RewriteCond %{HTTP:X-Forwarded-Proto} !https
-  RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
+RewriteRule ^storage/ - [F,L]
+RewriteRule ^api(/.*)?$ api/index.php [L,QSA]
 
-  # www.sesiones.site → sesiones.site
-  RewriteCond %{HTTP_HOST} ^www\.sesiones\.site$ [NC]
-  RewriteRule ^ https://sesiones.site%{REQUEST_URI} [L,R=301]
+RewriteCond %{REQUEST_FILENAME} -f [OR]
+RewriteCond %{REQUEST_FILENAME} -d
+RewriteRule ^ - [L]
 
-  # Carpetas privadas
-  RewriteRule ^storage/ - [F,L]
+RewriteRule ^ index.html [L]
 
-  # API PHP (incluye api/config.php y api/lib: nunca se sirven directo)
-  RewriteRule ^api(/.*)?$ api/index.php [L,QSA]
-
-  # Archivos y carpetas reales
-  RewriteCond %{REQUEST_FILENAME} -f [OR]
-  RewriteCond %{REQUEST_FILENAME} -d
-  RewriteRule ^ - [L]
-
-  # Todo lo demás → la app
-  RewriteRule ^ index.html [L]
-</IfModule>
-
-# Caché: los assets llevan hash en el nombre; index.html nunca se cachea.
 <IfModule mod_headers.c>
-  <FilesMatch "\.(js|css|woff2|svg|png|webp)$">
+  <FilesMatch "\.(js|css|woff2)$">
     Header set Cache-Control "public, max-age=31536000, immutable"
   </FilesMatch>
   <FilesMatch "^index\.html$">
     Header set Cache-Control "no-cache"
   </FilesMatch>
   Header always set X-Content-Type-Options "nosniff"
-  Header always set Referrer-Policy "strict-origin-when-cross-origin"
-</IfModule>
-
-<IfModule mod_deflate.c>
-  AddOutputFilterByType DEFLATE text/html text/css application/javascript application/json image/svg+xml
 </IfModule>
