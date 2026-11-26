@@ -14,6 +14,15 @@ export function isDemoPayments() {
   return !process.env.STRIPE_SECRET_KEY
 }
 
+/** Super admin: entra con usuario `SUPERADMIN_USER` (o su correo) y `SUPERADMIN_PASSWORD`. */
+export function superAdmin() {
+  return {
+    user: (process.env.SUPERADMIN_USER || 'admin').toLowerCase(),
+    email: (process.env.SUPERADMIN_EMAIL || 'admin@sesiones.site').toLowerCase(),
+    password: process.env.SUPERADMIN_PASSWORD || '',
+  }
+}
+
 export function isDemoStorage() {
   return !process.env.S3_BUCKET
 }

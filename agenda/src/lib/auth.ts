@@ -2,8 +2,8 @@ import 'server-only'
 import { createHmac, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto'
 import { cookies } from 'next/headers'
 import { redirect } from 'next/navigation'
-import { getUser } from './db'
-import { appSecret } from './env'
+import { getUser, type User } from './db'
+import { appSecret, superAdmin } from './env'
 
 const SESSION_COOKIE = 'session'
 const SESSION_DAYS = 30
@@ -62,7 +62,26 @@ export async function sessionUserId() {
 
 export async function currentUser() {
   const id = await sessionUserId()
-  return id ? getUser(id) : null
+  const user = id ? await getUser(id) : null
+  return user && !user.suspended ? user : null
+}
+
+export function isSuperAdmin(user: Pick<User, 'email'> | null | undefined) {
+  return !!user && !!superAdmin().password && user.email.toLowerCase() === superAdmin().email
+}
+
+/** Páginas del panel de super admin. */
+export async function requireSuperAdmin() {
+  const user = await requireUser()
+  if (!isSuperAdmin(user)) redirect('/admin')
+  return user
+}
+
+/** Route handlers del super admin. */
+export async function superOr403() {
+  const user = await currentUser()
+  if (isSuperAdmin(user)) return { user: user!, denied: null }
+  return { user: null, denied: Response.json({ error: 'Solo super admin' }, { status: 403 }) }
 }
 
 /** Para páginas del panel: redirige a /entrar si no hay sesión. */

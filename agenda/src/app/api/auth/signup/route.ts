@@ -1,7 +1,8 @@
 import { z } from 'zod'
 import { createSession, hashPassword } from '@/lib/auth'
-import { createUser, getUserByEmail, isHandleTaken, newUserId, type User } from '@/lib/db'
-import { defaultServices, defaultSettings, HANDLE_RE, RESERVED_HANDLES } from '@/lib/model'
+import { buildUser, createUser, getUserByEmail, isHandleTaken } from '@/lib/db'
+import { superAdmin } from '@/lib/env'
+import { HANDLE_RE, RESERVED_HANDLES } from '@/lib/model'
 
 const schema = z.object({
   displayName: z.string().trim().min(2).max(80),
@@ -21,26 +22,10 @@ export async function POST(req: Request) {
     return Response.json({ error: 'Ese link no es válido. Usa 3–30 letras, números o guiones.' }, { status: 400 })
   }
   if (await isHandleTaken(input.handle)) return Response.json({ error: 'Ese link ya está en uso.' }, { status: 409 })
+  if (email === superAdmin().email) return Response.json({ error: 'Ese correo no está disponible.' }, { status: 409 })
   if (await getUserByEmail(email)) return Response.json({ error: 'Ya existe una cuenta con ese correo.' }, { status: 409 })
 
-  const user: User = {
-    id: newUserId(),
-    handle: input.handle,
-    displayName: input.displayName,
-    kind: input.kind,
-    bio: '',
-    city: '',
-    contactEmail: email,
-    phone: '',
-    instagram: '',
-    whatsapp: '',
-    links: [],
-    settings: defaultSettings(),
-    services: defaultServices(),
-    email,
-    passwordHash: hashPassword(input.password),
-    createdAt: new Date().toISOString(),
-  }
+  const user = buildUser({ displayName: input.displayName, kind: input.kind, handle: input.handle, email, passwordHash: hashPassword(input.password) })
   await createUser(user)
   await createSession(user.id)
   return Response.json({ ok: true })

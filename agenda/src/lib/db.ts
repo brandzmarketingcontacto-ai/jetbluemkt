@@ -1,6 +1,6 @@
 import 'server-only'
 import { customAlphabet } from 'nanoid'
-import type { PayMode, PublicProfile } from './model'
+import { defaultServices, defaultSettings, type PayMode, type PublicProfile } from './model'
 import { repo } from './repo'
 import { storage } from './storage'
 
@@ -22,6 +22,8 @@ export type User = PublicProfile & {
   email: string
   passwordHash: string
   createdAt: string
+  /** Cuenta desactivada por el super admin: no entra y su página no se muestra. */
+  suspended?: boolean
 }
 
 export const newUserId = () => `u${rid()}`
@@ -39,7 +41,38 @@ export async function getUser(id: string) {
 
 export async function getUserByHandle(handle: string) {
   const id = await repo().userIdByHandle(handle.toLowerCase())
-  return id ? getUser(id) : null
+  const user = id ? await getUser(id) : null
+  return user && !user.suspended ? user : null
+}
+
+export async function listUsers() {
+  return (await repo().listUsers<User>()).map((u) => normalizeUser(u)!)
+}
+
+export function countsByUser() {
+  return repo().countsByUser()
+}
+
+/** Crea el objeto de una cuenta nueva con perfil y configuración por defecto. */
+export function buildUser(input: { displayName: string; kind: 'personal' | 'brand'; handle: string; email: string; passwordHash: string }): User {
+  return {
+    id: newUserId(),
+    handle: input.handle,
+    displayName: input.displayName,
+    kind: input.kind,
+    bio: '',
+    city: '',
+    contactEmail: input.email.includes('@') ? input.email : '',
+    phone: '',
+    instagram: '',
+    whatsapp: '',
+    links: [],
+    settings: defaultSettings(),
+    services: defaultServices(),
+    email: input.email.toLowerCase(),
+    passwordHash: input.passwordHash,
+    createdAt: new Date().toISOString(),
+  }
 }
 
 export async function getUserByEmail(email: string) {
@@ -61,10 +94,11 @@ export async function saveUser(user: User, previousHandle?: string) {
 }
 
 export function toPublic(u: User): PublicProfile {
-  const { email: _e, passwordHash: _p, createdAt: _c, ...pub } = u
+  const { email: _e, passwordHash: _p, createdAt: _c, suspended: _s, ...pub } = u
   void _e
   void _p
   void _c
+  void _s
   return pub
 }
 

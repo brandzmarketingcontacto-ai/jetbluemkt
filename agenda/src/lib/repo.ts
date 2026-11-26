@@ -30,6 +30,10 @@ export interface Repo {
   listGalleries<T>(userId: string): Promise<T[]>
   deleteGallery(g: { userId: string; id: string; slug: string }): Promise<void>
 
+  /** Super admin: todos los usuarios y conteos por usuario. */
+  listUsers<T>(): Promise<T[]>
+  countsByUser(): Promise<{ bookings: Record<string, number>; galleries: Record<string, number> }>
+
   /** Ejecuta `fn` con un candado por clave (evita reservas dobles). */
   withLock<T>(key: string, fn: () => Promise<T>): Promise<T>
 }
@@ -170,6 +174,18 @@ class MySqlRepo implements Repo {
     await this.q('DELETE FROM galleries WHERE id = ?', [g.id])
   }
 
+  listUsers<T>() {
+    return this.many<T>('SELECT data FROM users ORDER BY created_at DESC', [])
+  }
+  async countsByUser() {
+    const b = await this.q<{ user_id: string; n: number }[]>('SELECT user_id, COUNT(*) AS n FROM bookings GROUP BY user_id')
+    const g = await this.q<{ user_id: string; n: number }[]>('SELECT user_id, COUNT(*) AS n FROM galleries GROUP BY user_id')
+    return {
+      bookings: Object.fromEntries(b.map((r) => [r.user_id, Number(r.n)])),
+      galleries: Object.fromEntries(g.map((r) => [r.user_id, Number(r.n)])),
+    }
+  }
+
   async withLock<T>(key: string, fn: () => Promise<T>) {
     await this.init()
     const conn = await this.pool.getConnection()
@@ -253,6 +269,28 @@ class BucketRepo implements Repo {
   async deleteGallery(g: { userId: string; id: string; slug: string }) {
     await this.s.delete(`db/slugs/${g.slug}.json`)
     await this.s.delete(`db/u/${g.userId}/galleries/${g.id}.json`)
+  }
+
+  async listUsers<T>() {
+    const keys = await this.s.list('db/users/')
+    const items = (await Promise.all(keys.map((k) => this.s.getJSON<T>(k)))).filter((x) => x !== null) as T[]
+    const created = (x: T) => (x as { createdAt?: string }).createdAt ?? ''
+    return items.sort((a, b) => created(b).localeCompare(created(a)))
+  }
+  async countsByUser() {
+    const count = (keys: string[]) => {
+      const out: Record<string, number> = {}
+      for (const k of keys) {
+        const id = k.split('/')[2]
+        out[id] = (out[id] ?? 0) + 1
+      }
+      return out
+    }
+    const all = await this.s.list('db/u/')
+    return {
+      bookings: count(all.filter((k) => k.includes('/bookings/'))),
+      galleries: count(all.filter((k) => k.includes('/galleries/'))),
+    }
   }
 
   async withLock<T>(key: string, fn: () => Promise<T>) {

@@ -27,7 +27,7 @@ export function LoginForm() {
 
   return (
     <form onSubmit={submit} className="mt-6 space-y-3">
-      <input type="email" className="input" placeholder="Correo" autoFocus autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} />
+      <input type="text" className="input" placeholder="Correo o usuario" autoFocus autoComplete="username" autoCapitalize="none" value={email} onChange={(e) => setEmail(e.target.value)} />
       <input type="password" className="input" placeholder="Contraseña" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
       {error && <p className="text-sm text-bad">{error}</p>}
       <button className="btn-primary h-12 w-full" disabled={!email || !password || loading}>

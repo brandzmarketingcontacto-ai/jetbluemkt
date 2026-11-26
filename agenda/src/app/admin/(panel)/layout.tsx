@@ -1,5 +1,5 @@
 import { Logo } from '@/components/Logo'
-import { requireUser } from '@/lib/auth'
+import { isSuperAdmin, requireUser } from '@/lib/auth'
 import { isDemoPayments, isDemoStorage } from '@/lib/env'
 import { AdminNav } from './AdminNav'
 
@@ -13,7 +13,7 @@ export default async function PanelLayout({ children }: { children: React.ReactN
       <header className="sticky top-0 z-30 border-b border-line bg-paper/85 backdrop-blur-xl">
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-3 px-5">
           <span className="hidden sm:block"><Logo href="/admin" /></span>
-          <AdminNav handle={user.handle} displayName={user.displayName} />
+          <AdminNav handle={user.handle} displayName={user.displayName} isSuper={isSuperAdmin(user)} />
         </div>
       </header>
       {demo.length > 0 && (

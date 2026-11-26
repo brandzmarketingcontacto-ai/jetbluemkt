@@ -12,12 +12,13 @@ const tabs = [
   { href: '/admin/perfil', label: 'Perfil' },
 ]
 
-export function AdminNav({ handle, displayName }: { handle: string; displayName: string }) {
+export function AdminNav({ handle, displayName, isSuper }: { handle: string; displayName: string; isSuper?: boolean }) {
   const pathname = usePathname()
+  const items = isSuper ? [...tabs, { href: '/admin/super', label: 'Super' }] : tabs
   return (
     <div className="flex w-full items-center justify-between gap-2 sm:w-auto sm:justify-end">
       <nav className="flex rounded-full bg-mist p-1">
-        {tabs.map((t) => {
+        {items.map((t) => {
           const active = t.href === '/admin' ? pathname === '/admin' : pathname.startsWith(t.href)
           return (
             <Link

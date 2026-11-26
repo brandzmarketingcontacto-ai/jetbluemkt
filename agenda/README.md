@@ -19,6 +19,10 @@ Next.js 16 · React 19 · Tailwind v4 · Motion · Stripe · almacenamiento S3�
 
 Cada fotógrafo solo ve sus reservas y entregas.
 
+- **Super admin** (`/admin/super`): entra con `SUPERADMIN_USER` / `SUPERADMIN_PASSWORD`, ve todas las
+  cuentas y sus números, **crea cuentas**, genera contraseñas nuevas y activa/desactiva usuarios.
+  También tiene su propio panel y link como cualquier fotógrafo.
+
 ## Arranque local (modo demo)
 
 ```bash
@@ -39,6 +43,7 @@ Diagnóstico en vivo: `GET /api/health`.
 | --- | --- |
 | `APP_URL` | `https://sesiones.site` |
 | `APP_SECRET` | cadena aleatoria larga |
+| `SUPERADMIN_USER` / `SUPERADMIN_EMAIL` / `SUPERADMIN_PASSWORD` | acceso del super admin |
 | `MYSQL_HOST` / `MYSQL_PORT` / `MYSQL_DATABASE` / `MYSQL_USER` / `MYSQL_PASSWORD` | base de datos MySQL (Hostinger). Sin ellas usa JSON en el bucket |
 | `S3_BUCKET` / `S3_REGION` / `S3_ENDPOINT` | datos del bucket |
 | `S3_ACCESS_KEY_ID` / `S3_SECRET_ACCESS_KEY` | access key del bucket |

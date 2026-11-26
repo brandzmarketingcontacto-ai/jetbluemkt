@@ -52,7 +52,15 @@ Abre `https://sesiones.site/api/health`. Debe responder:
 - Rutas que debe resolver la app: `/`, `/registro`, `/entrar`, `/admin`, `/<link-del-fotógrafo>`,
   `/g/<código>`, `/api/...`.
 
-## 6. Archivos (iDrive e2)
+## 6. Super admin
+
+- Entra en `https://sesiones.site/entrar` con usuario **`admin`** y la contraseña de `SUPERADMIN_PASSWORD`.
+- La cuenta se crea sola en el primer ingreso. Tiene su panel normal (Agenda, Entregas, Perfil)
+  y la pestaña **Super**: ver todos los usuarios, **crear cuentas**, generar contraseñas nuevas y
+  activar/desactivar cuentas.
+- Para cambiar su contraseña, edita `SUPERADMIN_PASSWORD` y reinicia la app.
+
+## 7. Archivos (iDrive e2)
 
 Llena las variables `S3_*` en `.env.production` (ver README principal) y configura el CORS del bucket
 con `https://sesiones.site`. Sin ellas, los archivos se guardan en la carpeta `.data` del hosting:
