@@ -5,13 +5,15 @@ import path from 'node:path'
 import {
   DeleteObjectCommand,
   DeleteObjectsCommand,
+  GetBucketCorsCommand,
   GetObjectCommand,
   ListObjectsV2Command,
+  PutBucketCorsCommand,
   PutObjectCommand,
   S3Client,
 } from '@aws-sdk/client-s3'
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner'
-import { appSecret } from './env'
+import { appSecret, appUrl } from './env'
 
 /**
  * Capa de almacenamiento. Todo (archivos entregables y datos de reservas/entregas
@@ -29,6 +31,8 @@ export interface Storage {
   uploadUrl(key: string, contentType: string): Promise<string>
   /** URL firmada de lectura. Con `downloadName` fuerza la descarga. */
   downloadUrl(key: string, opts?: { downloadName?: string; expiresIn?: number }): Promise<string>
+  /** Asegura que el bucket acepte subidas/descargas desde el navegador (CORS). */
+  ensureCors(): Promise<'ok' | 'created' | 'skipped'>
 }
 
 const DEFAULT_EXPIRES = 60 * 60 * 6
@@ -110,6 +114,50 @@ class S3Storage implements Storage {
     )
   }
 
+  private corsChecked: Promise<'ok' | 'created' | 'skipped'> | null = null
+
+  /** Si el bucket no tiene reglas CORS, crea una para APP_URL (no toca reglas existentes). */
+  ensureCors() {
+    this.corsChecked ??= (async () => {
+      try {
+        const res = await this.client.send(new GetBucketCorsCommand({ Bucket: this.bucket }))
+        if (res.CORSRules?.length) return 'ok' as const
+      } catch (err) {
+        const e = err as { name?: string; Code?: string }
+        if (e.name !== 'NoSuchCORSConfiguration' && e.Code !== 'NoSuchCORSConfiguration') throw err
+      }
+      const origin = appUrl()
+      const origins = [origin]
+      try {
+        const u = new URL(origin)
+        if (!u.host.startsWith('www.')) origins.push(`${u.protocol}//www.${u.host}`)
+      } catch {
+        /* ignore */
+      }
+      await this.client.send(
+        new PutBucketCorsCommand({
+          Bucket: this.bucket,
+          CORSConfiguration: {
+            CORSRules: [
+              {
+                AllowedOrigins: origins,
+                AllowedMethods: ['GET', 'PUT', 'HEAD'],
+                AllowedHeaders: ['*'],
+                ExposeHeaders: ['ETag', 'Content-Length'],
+                MaxAgeSeconds: 3600,
+              },
+            ],
+          },
+        }),
+      )
+      return 'created' as const
+    })().catch((e) => {
+      this.corsChecked = null
+      throw e
+    })
+    return this.corsChecked
+  }
+
   downloadUrl(key: string, opts: { downloadName?: string; expiresIn?: number } = {}) {
     return getSignedUrl(
       this.client,
@@ -159,6 +207,10 @@ export const localFS = {
 
 class LocalStorage implements Storage {
   readonly kind = 'local' as const
+
+  async ensureCors() {
+    return 'skipped' as const
+  }
 
   async getJSON<T>(key: string) {
     try {

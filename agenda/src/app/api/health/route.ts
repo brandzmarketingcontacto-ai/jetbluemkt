@@ -14,7 +14,7 @@ export async function GET() {
   }
   try {
     await storage().list('profiles/__health__/')
-    out.storage = { kind: storage().kind, ok: true }
+    out.storage = { kind: storage().kind, ok: true, cors: await storage().ensureCors() }
   } catch (e) {
     out.ok = false
     out.storage = { kind: storage().kind, error: (e as Error).message }

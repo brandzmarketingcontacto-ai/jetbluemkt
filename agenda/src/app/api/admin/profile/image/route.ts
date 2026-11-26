@@ -8,6 +8,7 @@ export async function POST(req: Request) {
   if (denied) return denied
   const { kind } = (await req.json().catch(() => ({}))) as { kind?: string }
   if (kind !== 'avatar' && kind !== 'cover') return Response.json({ error: 'Tipo inválido' }, { status: 400 })
+  await storage().ensureCors().catch((e) => console.error('CORS del bucket:', e))
   const key = profileImageKey(user.id, kind)
   return Response.json({ key, uploadUrl: await storage().uploadUrl(key, 'image/webp') })
 }

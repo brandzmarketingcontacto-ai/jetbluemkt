@@ -18,6 +18,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
   const gallery = await getGallery(user.id, (await ctx.params).id)
   if (!gallery) return Response.json({ error: 'No encontrada' }, { status: 404 })
 
+  await storage().ensureCors().catch((e) => console.error('CORS del bucket:', e))
   const fileId = newFileId()
   const mime = parsed.data.mime || 'application/octet-stream'
   const key = deliverableKey(gallery, fileId, parsed.data.name)
