@@ -16,7 +16,7 @@ function hostOf(url: string) {
   }
 }
 
-type Data = { profile: PublicProfile; images: { avatarUrl: string | null; coverUrl: string | null } }
+type Data = { profile: PublicProfile; images: { avatarUrl: string | null; coverUrl: string | null; packages?: Record<string, string> } }
 
 export function ProfilePage() {
   const { handle = '' } = useParams()
@@ -134,7 +134,7 @@ export function ProfilePage() {
           <p className="eyebrow">Agenda</p>
           <h2 className="mt-2 text-2xl font-semibold tracking-tight sm:text-3xl">Reserva tu sesión</h2>
         </div>
-        <BookingFlow profile={profile} initialPackage={paquete} cancelled={cancelled} />
+        <BookingFlow profile={profile} initialPackage={paquete} cancelled={cancelled} packageImages={data.images.packages ?? {}} />
       </section>
 
       {wa && (

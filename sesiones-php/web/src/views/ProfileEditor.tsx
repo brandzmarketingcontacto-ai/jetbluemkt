@@ -48,14 +48,14 @@ export function ProfileEditor({
   isNew,
 }: {
   initial: PublicProfile
-  images: { avatarUrl: string | null; coverUrl: string | null }
+  images: { avatarUrl: string | null; coverUrl: string | null; packages?: Record<string, string> }
   defaultContract?: string
   isNew: boolean
 }) {
   const [p, setP] = useState(initial)
   const [base, setBase] = useState(initial)
   const [imgs, setImgs] = useState(images)
-  const [uploading, setUploading] = useState<'avatar' | 'cover' | null>(null)
+  const [uploading, setUploading] = useState<string | null>(null)
   const avatarInput = useRef<HTMLInputElement>(null)
   const coverInput = useRef<HTMLInputElement>(null)
   const [savedHandle, setSavedHandle] = useState(initial.handle)
@@ -118,6 +118,37 @@ export function ProfileEditor({
     setSavedHandle(data.profile.handle)
     setSaving('saved')
     setTimeout(() => setSaving('idle'), 1800)
+  }
+
+  async function uploadPackageImage(si: number, pi: number, file?: File) {
+    if (!file) return
+    const pkgId = p.services[si].packages[pi].id
+    setUploading(`pkg:${pkgId}`)
+    setError(null)
+    try {
+      const blob = await resizeToWebp(file, 900)
+      const r = await fetch('/api/admin/profile/image', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ kind: 'package' }),
+      })
+      if (!r.ok) throw new Error('No se pudo preparar la subida')
+      const { key, uploadUrl } = await r.json()
+      await putWithProgress(uploadUrl, blob, 'image/webp')
+      setImgs((x) => ({ ...x, packages: { ...(x.packages ?? {}), [pkgId]: URL.createObjectURL(blob) } }))
+      const next = {
+        ...p,
+        services: p.services.map((sv, j) =>
+          j === si ? { ...sv, packages: sv.packages.map((pk, k) => (k === pi ? { ...pk, image: key } : pk)) } : sv,
+        ),
+      }
+      setP(next)
+      await save(next)
+    } catch (e) {
+      setError((e as Error).message || 'No se pudo subir la imagen')
+    } finally {
+      setUploading(null)
+    }
   }
 
   async function uploadImage(kind: 'avatar' | 'cover', file?: File) {
@@ -391,7 +422,22 @@ export function ProfileEditor({
                   </div>
                   <div className="mt-4 space-y-3">
                     {sv.packages.map((pk, pi) => (
-                      <div key={pk.id} className="rounded-2xl bg-mist/70 p-3 sm:p-4">
+                      <div key={pk.id} className="flex gap-3 rounded-2xl bg-mist/70 p-3 sm:p-4">
+                        <label
+                          className="group relative grid size-[4.5rem] shrink-0 cursor-pointer place-items-center overflow-hidden rounded-2xl border border-dashed border-line bg-paper text-subtle transition hover:border-ink hover:text-ink sm:size-24"
+                          title="Foto del paquete"
+                        >
+                          {imgs.packages?.[pk.id] ? (
+                            <img src={imgs.packages[pk.id]} alt="" className="absolute inset-0 size-full object-cover" />
+                          ) : (
+                            <ImagePlus className="size-5" />
+                          )}
+                          {uploading === `pkg:${pk.id}` && (
+                            <span className="absolute inset-0 grid place-items-center bg-paper/70"><Loader2 className="size-5 animate-spin" /></span>
+                          )}
+                          <input type="file" accept="image/*" hidden onChange={(e) => uploadPackageImage(si, pi, e.target.files?.[0])} />
+                        </label>
+                        <div className="min-w-0 flex-1">
                         <div className="grid gap-3 sm:grid-cols-[1fr_130px_150px_auto]">
                           <input className="input h-11 bg-paper" value={pk.name} placeholder="Paquete" onChange={(e) => updatePackage(si, pi, { name: e.target.value })} />
                           <select className="input h-11 bg-paper text-sm" value={pk.durationMin} onChange={(e) => updatePackage(si, pi, { durationMin: Number(e.target.value) })}>
@@ -427,6 +473,7 @@ export function ProfileEditor({
                           onChange={(e) => updatePackage(si, pi, { features: e.target.value.split('\n').slice(0, 12) })}
                           onBlur={(e) => updatePackage(si, pi, { features: e.target.value.split('\n').map((x) => x.trim()).filter(Boolean) })}
                         />
+                        </div>
                       </div>
                     ))}
                     {sv.packages.length < 8 && (

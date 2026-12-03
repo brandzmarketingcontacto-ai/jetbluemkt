@@ -122,6 +122,7 @@ function clean_profile(array $in, array $user): array
                 'price' => max(0, (int)($p['price'] ?? 0)),
                 'features' => $features,
                 'popular' => !empty($p['popular']),
+                'image' => (!empty($p['image']) && str_starts_with((string)$p['image'], "profiles/{$user['id']}/")) ? (string)$p['image'] : null,
             ];
         }
         if (!$pkgs) continue;
@@ -758,7 +759,7 @@ route('PATCH', '/admin/profile', function () {
 route('POST', '/admin/profile/image', function () {
     $u = require_user();
     $kind = (string)(body()['kind'] ?? '');
-    if (!in_array($kind, ['avatar', 'cover'], true)) fail('Tipo inválido');
+    if (!in_array($kind, ['avatar', 'cover', 'package'], true)) fail('Tipo inválido');
     try { storage_ensure_cors(); } catch (Throwable $e) { error_log('[sesiones] CORS: ' . $e->getMessage()); }
     $key = "profiles/{$u['id']}/$kind-" . rid() . '.webp';
     json_out(['key' => $key, 'uploadUrl' => upload_url($key)]);

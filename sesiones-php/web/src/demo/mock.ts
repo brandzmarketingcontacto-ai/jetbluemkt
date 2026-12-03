@@ -35,7 +35,10 @@ const ana: User = {
   avatarKey: 'avatar.webp',
   coverKey: 'cover.webp',
   settings: { ...defaultSettings(), payOptions: { deposit: true, full: true, later: true } },
-  services: defaultServices(),
+  services: defaultServices().map((sv, si) => ({
+    ...sv,
+    packages: sv.packages.map((pk, pi) => ({ ...pk, image: `t-sesion-${String([1, 5, 12, 8][si * 2 + pi] ?? 2).padStart(2, '0')}.webp` })),
+  })),
   email: 'admin@sesiones.site',
   password: 'demo',
   createdAt: '2026-11-01T10:00:00.000Z',
@@ -50,6 +53,7 @@ const lumen: User = {
   bio: 'Video y foto para marcas.',
   avatarKey: 'avatar-lumen.webp',
   coverKey: undefined,
+  services: defaultServices(),
   links: [],
   email: 'hola@lumen.mx',
   isSuper: false,
@@ -140,7 +144,11 @@ const pub = (u: User): PublicProfile => {
   void _e, void _p, void _c, void _s, void _i
   return rest
 }
-const images = (u: User) => ({ avatarUrl: url(u.avatarKey), coverUrl: url(u.coverKey) })
+const images = (u: User) => ({
+  avatarUrl: url(u.avatarKey),
+  coverUrl: url(u.coverKey),
+  packages: Object.fromEntries(u.services.flatMap((s) => s.packages.filter((p) => p.image).map((p) => [p.id, url(p.image)]))),
+})
 const byHandle = (h: string) => users.find((u) => u.handle === h.toLowerCase() && !u.suspended)
 
 function slots(u: User, date: string, duration: number) {

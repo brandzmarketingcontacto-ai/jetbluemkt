@@ -17,6 +17,8 @@ export type Package = {
   price: number // centavos
   features: string[]
   popular?: boolean
+  /** Foto del paquete (clave en el almacenamiento) */
+  image?: string | null
 }
 
 export type Service = {

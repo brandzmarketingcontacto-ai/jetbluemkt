@@ -16,10 +16,12 @@ export function BookingFlow({
   profile,
   initialPackage,
   cancelled,
+  packageImages = {},
 }: {
   profile: PublicProfile
   initialPackage?: string
   cancelled?: boolean
+  packageImages?: Record<string, string>
 }) {
   const { services, settings: s } = profile
   const money = (c: number) => formatMoney(c, s.currency)
@@ -174,17 +176,26 @@ export function BookingFlow({
                           setPackageId(p.id)
                           setTime(null)
                         }}
-                        className={`group flex items-start gap-4 rounded-3xl border p-5 text-left transition-all ${
+                        className={`group flex items-start gap-4 rounded-3xl border p-4 text-left transition-all sm:p-5 ${
                           active ? 'border-ink ring-4 ring-ink/5' : 'border-line hover:border-ink/40'
                         }`}
                       >
-                        <span
-                          className={`mt-0.5 grid size-6 shrink-0 place-items-center rounded-full border transition ${
-                            active ? 'border-ink bg-ink text-paper' : 'border-line'
-                          }`}
-                        >
-                          {active && <Check className="size-3.5" strokeWidth={3} />}
-                        </span>
+                        {packageImages[p.id] ? (
+                          <span className="relative size-20 shrink-0 overflow-hidden rounded-2xl bg-fog sm:size-24">
+                            <img src={packageImages[p.id]} alt="" loading="lazy" className="size-full object-cover transition duration-500 group-hover:scale-105" />
+                            <span className={`absolute top-1.5 left-1.5 grid size-6 place-items-center rounded-full border-2 transition ${active ? 'border-ink bg-ink text-paper' : 'border-paper bg-ink/20'}`}>
+                              {active && <Check className="size-3.5" strokeWidth={3} />}
+                            </span>
+                          </span>
+                        ) : (
+                          <span
+                            className={`mt-0.5 grid size-6 shrink-0 place-items-center rounded-full border transition ${
+                              active ? 'border-ink bg-ink text-paper' : 'border-line'
+                            }`}
+                          >
+                            {active && <Check className="size-3.5" strokeWidth={3} />}
+                          </span>
+                        )}
                         <span className="flex-1">
                           <span className="flex flex-wrap items-center gap-2">
                             <span className="font-semibold">{p.name}</span>

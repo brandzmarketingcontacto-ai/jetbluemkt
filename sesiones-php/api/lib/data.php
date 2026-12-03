@@ -133,6 +133,10 @@ function profile_images(array $u): array
     return [
         'avatarUrl' => !empty($u['avatarKey']) ? download_url($u['avatarKey'], null, $week) : null,
         'coverUrl' => !empty($u['coverKey']) ? download_url($u['coverKey'], null, $week) : null,
+        'packages' => (object)array_reduce($u['services'] ?? [], function ($acc, $s) use ($week) {
+            foreach ($s['packages'] as $p) if (!empty($p['image'])) $acc[$p['id']] = download_url($p['image'], null, $week);
+            return $acc;
+        }, []),
     ];
 }
 
