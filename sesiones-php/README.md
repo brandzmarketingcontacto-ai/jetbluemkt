@@ -16,9 +16,11 @@ sesiones-php/
 1. Descomprime `sesiones-public_html.zip` **dentro de `public_html`** (Administrador de archivos → Subir → Extraer).
    Debe quedar `public_html/index.html`, `public_html/.htaccess`, `public_html/api/…`, `public_html/assets/…`.
 2. Borra cualquier `index.php` / `default.php` viejo que tuviera `public_html`.
-3. Abre `https://sesiones.site/api/health` → debe decir `"ok": true`.
+3. Abre `https://sesiones.site/instalar.php` una vez: crea los `.htaccess` (archivos ocultos que algunos
+   administradores de archivos no extraen), prueba MySQL y se borra solo.
+4. Abre `https://sesiones.site/api/health` → debe decir `"ok": true`.
    - Error de base de datos → en `api/config.php` cambia `db.host` por el host que muestra hPanel → Bases de datos.
-4. Entra en `https://sesiones.site/entrar` con el usuario `admin` (super admin).
+5. Entra en `https://sesiones.site/entrar` con el usuario `admin` (super admin).
 
 Las tablas de MySQL se crean solas en la primera petición.
 

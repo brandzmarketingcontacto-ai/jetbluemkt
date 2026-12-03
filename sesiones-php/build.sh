@@ -9,6 +9,7 @@ cp api/index.php api/config.sample.php "$OUT/api/"
 cp api/lib/*.php "$OUT/api/lib/"
 cp hosting/.htaccess "$OUT/.htaccess"
 cp hosting/api.htaccess "$OUT/api/.htaccess"
+cp hosting/instalar.php "$OUT/instalar.php"
 printf 'Require all denied\n' > "$OUT/storage/.htaccess"
 printf 'Require all denied\n' > "$OUT/api/lib/.htaccess"
 if [ -f api/config.php ]; then cp api/config.php "$OUT/api/config.php"; fi
