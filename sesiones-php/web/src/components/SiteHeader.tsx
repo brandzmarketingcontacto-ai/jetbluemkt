@@ -8,10 +8,10 @@ export function SiteHeader() {
       <div className="mx-3 mt-3 flex h-14 max-w-6xl items-center justify-between rounded-full border border-line/70 bg-paper/75 pr-2 pl-5 backdrop-blur-xl sm:mx-6 lg:mx-auto">
         <Logo />
         <nav className="hidden items-center gap-7 text-sm text-muted md:flex">
-          <a href="#como-funciona" className="transition hover:text-ink">Cómo funciona</a>
-          <a href="#pagos" className="transition hover:text-ink">Pagos</a>
-          <a href="#entregas" className="transition hover:text-ink">Entregas</a>
-          <a href="#precios" className="transition hover:text-ink">Precios</a>
+          <a href="/#funciones" className="transition hover:text-ink">Funciones</a>
+          <a href="/#reservas" className="transition hover:text-ink">Reservas</a>
+          <a href="/#precios" className="transition hover:text-ink">Precio</a>
+          <a href="/#preguntas" className="transition hover:text-ink">Preguntas</a>
         </nav>
         <div className="flex items-center gap-1">
           <ThemeToggle />
@@ -19,7 +19,7 @@ export function SiteHeader() {
             Entrar
           </Link>
           <Link href="/registro" className="btn-primary btn-sm">
-            Crear mi link
+            Prueba gratis
           </Link>
         </div>
       </div>
