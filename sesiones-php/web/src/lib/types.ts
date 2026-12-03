@@ -12,6 +12,8 @@ export type Payment = {
   note?: string
 }
 
+export type Expense = { id: string; concept: string; amount: number; date: string }
+
 export type Booking = {
   id: string
   userId: string
@@ -33,6 +35,13 @@ export type Booking = {
   paymentRef?: string
   galleryId?: string | null
   payments?: Payment[]
+  /** Solo en la vista pública de la reserva */
+  balance?: number
+  canPayOnline?: boolean
+  expenses?: Expense[]
+  /** Comisión del wedding planner (centavos) y su nombre */
+  commission?: number
+  planner?: string
   contract?: { token: string; body?: string; createdAt: string; signedAt?: string; signerName?: string; signature?: string | boolean }
   client: { name: string; email?: string; phone?: string; notes?: string }
 }
@@ -67,6 +76,12 @@ export type Gallery = {
   createdAt: string
   updatedAt: string
   files: FileItem[]
+  /** Galería bloqueada (marca de agua, sin descargas) mientras la reserva tenga saldo */
+  lockUntilPaid?: boolean
+  /** Fotos incluidas en el paquete y precio por foto extra (centavos) */
+  includedPhotos?: number | null
+  extraPrice?: number
+  extrasPaid?: number
   /** Fotos marcadas como favoritas por el cliente */
   favorites?: string[]
 }

@@ -17,7 +17,7 @@ import { ProfileEditor } from '@/views/ProfileEditor'
 import { SuperPanel, type UserRow } from '@/views/SuperPanel'
 
 type Me = PublicProfile & { email: string; isSuper: boolean }
-type PlanInfo = { id: string; name: string; storageGb: number; until: string | null; daysLeft: number | null; expired: boolean; trial: boolean }
+type PlanInfo = { id: string; name: string; storageGb: number; until: string | null; daysLeft: number | null; expired: boolean; trial: boolean; free?: boolean; maxGalleries?: number | null; endedFrom?: string | null }
 type Images = { avatarUrl: string | null; coverUrl: string | null }
 
 export function AdminLayout() {
@@ -47,18 +47,18 @@ function PlanBar({ plan, bytes }: { plan: PlanInfo; bytes: number }) {
   const quota = plan.storageGb * 1024 ** 3
   const pct = Math.min(100, (bytes / quota) * 100)
   const gb = (n: number) => (n / 1024 ** 3 < 1 ? `${Math.round(n / 1024 ** 2)} MB` : `${(n / 1024 ** 3).toFixed(1)} GB`)
-  const warn = plan.expired || pct > 90 || (plan.daysLeft !== null && plan.daysLeft <= 3)
+  const warn = !!plan.endedFrom || pct > 90 || (plan.daysLeft !== null && plan.daysLeft <= 3)
   return (
     <div className={`border-b ${warn ? 'border-warn/30 bg-warn/5' : 'border-line bg-paper'}`}>
       <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-x-6 gap-y-2 px-5 py-2.5 text-xs">
         <p className="flex items-center gap-2">
           <span className={`rounded-full px-2 py-0.5 font-medium ${plan.trial ? 'bg-ink text-paper' : 'bg-mist text-ink'}`}>{plan.name}</span>
-          <span className={plan.expired ? 'font-medium text-bad' : 'text-muted'}>
-            {plan.expired
-              ? plan.trial
-                ? 'Tu prueba gratis terminó. Escríbenos para activar tu plan.'
-                : 'Tu plan venció. Renuévalo para seguir subiendo archivos.'
-              : plan.daysLeft !== null
+          <span className={plan.endedFrom ? 'font-medium text-warn' : 'text-muted'}>
+            {plan.endedFrom
+              ? `Tu ${plan.endedFrom === 'Prueba gratis' ? 'prueba' : `plan ${plan.endedFrom}`} terminó: estás en Gratis (1 galería, ${plan.storageGb} GB).`
+              : plan.free
+                ? `1 galería activa y ${plan.storageGb} GB`
+                : plan.daysLeft !== null
                 ? `${plan.trial ? 'Te quedan' : 'Vigente por'} ${plan.daysLeft} ${plan.daysLeft === 1 ? 'día' : 'días'}`
                 : 'Plan activo'}
           </span>
@@ -79,7 +79,7 @@ function PlanBar({ plan, bytes }: { plan: PlanInfo; bytes: number }) {
 
 export function AdminHome() {
   useTitle('Agenda')
-  const { data, error } = useApi<{ bookings: Booking[]; galleryCount: number; handle: string; currency: string; timeZone: string; depositPercent: number }>('/api/admin/bookings')
+  const { data, error } = useApi<{ bookings: Booking[]; galleryCount: number; handle: string; currency: string; timeZone: string; depositPercent: number; canPayOnline?: boolean }>('/api/admin/bookings')
   if (error) return <ErrorBox message={error.message} />
   if (!data) return <Loading />
   return (
@@ -90,6 +90,7 @@ export function AdminHome() {
       currency={data.currency}
       timeZone={data.timeZone}
       depositPercent={data.depositPercent}
+      canPayOnline={!!data.canPayOnline}
     />
   )
 }

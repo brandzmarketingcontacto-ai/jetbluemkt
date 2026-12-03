@@ -78,7 +78,7 @@ export function ContractPage() {
               <div className="flex items-center gap-2 text-sm font-medium text-ok">
                 <Check className="size-4" /> Contrato firmado
               </div>
-              {contract.signature && <img src={contract.signature} alt="Firma" className="mt-4 h-28 w-auto max-w-full rounded-xl border border-line bg-paper p-2" />}
+              {contract.signature && <img src={contract.signature} alt="Firma" className="mt-4 h-28 w-auto max-w-full rounded-xl border border-line bg-white p-2" />}
               <p className="mt-3 text-sm">
                 <span className="font-medium">{contract.signerName}</span>
                 <span className="text-muted"> · {new Date(contract.signedAt).toLocaleString('es-MX', { dateStyle: 'long', timeStyle: 'short' })}</span>
@@ -152,7 +152,7 @@ function SignaturePad({ canvasRef, onInk }: { canvasRef: React.RefObject<HTMLCan
   return (
     <canvas
       ref={canvasRef}
-      className="h-40 w-full touch-none rounded-2xl border border-line bg-paper"
+      className="on-photo h-40 w-full touch-none rounded-2xl border border-line bg-white"
       onPointerDown={(e) => {
         e.currentTarget.setPointerCapture(e.pointerId)
         drawing.current = true

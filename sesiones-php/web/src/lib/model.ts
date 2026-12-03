@@ -64,6 +64,12 @@ export type PublicProfile = {
   contactEmail: string
   phone: string
   instagram: string
+  /** Wedding planners con link y comisión incluida en el precio */
+  planners?: { name: string; code: string; percent: number }[]
+  /** Indica si el fotógrafo cobra en línea (Stripe) */
+  hasOnlinePayments?: boolean
+  /** Socios y su porcentaje de la ganancia */
+  partners?: { name: string; percent: number }[]
   /** Plantilla del contrato (vacío = plantilla por defecto) */
   contractTemplate?: string
   /** Número de WhatsApp con lada internacional, ej. +52 55 1234 5678 */

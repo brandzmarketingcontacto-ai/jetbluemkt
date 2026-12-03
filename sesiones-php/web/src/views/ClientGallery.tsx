@@ -9,6 +9,7 @@ import {
   FileIcon,
   Heart,
   Loader2,
+  Lock,
   Pause,
   Play,
   Share2,
@@ -17,7 +18,8 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { WhatsAppIcon } from '@/components/Icons'
 import { formatBytes, formatClock } from '@/lib/media'
-import { initials, platform, whatsappUrl } from '@/lib/model'
+import { formatMoney, initials, platform, whatsappUrl } from '@/lib/model'
+import { hardNavigate } from '@/lib/nav'
 import { currentUrl } from '@/lib/nav'
 
 export type GalleryFile = {
@@ -52,6 +54,8 @@ export function ClientGallery(props: {
   studioAvatar?: string | null
   studioWhatsapp?: string
   ownerHandle?: string
+  paywall?: { balance: number; currency: string; canPayOnline: boolean } | null
+  extras?: { included: number; price: number; paidCount: number; currency: string; canPayOnline: boolean } | null
 }) {
   const { files, allowDownload } = props
   const [filter, setFilter] = useState<Filter>('all')
@@ -162,11 +166,28 @@ export function ClientGallery(props: {
   }
 
   const wa = props.studioWhatsapp ? whatsappUrl(props.studioWhatsapp, `Hola, vi mi galería "${props.title}".`) : null
+  const [paying, setPaying] = useState<string | null>(null)
+  const pay = async (what: 'balance' | 'extras') => {
+    setPaying(what)
+    try {
+      const res = await fetch(`/api/g/${props.slug}/pay`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ what }) })
+      const out = await res.json()
+      if (!res.ok) throw new Error(out.error ?? 'No se pudo iniciar el pago')
+      hardNavigate(out.url)
+    } catch (e) {
+      flash((e as Error).message)
+      setPaying(null)
+    }
+  }
+  const money = (c: number, cur: string) => formatMoney(c, cur)
+  const ex = props.extras
+  const extraCount = ex ? Math.max(0, favorites.size - ex.included - ex.paidCount) : 0
+  const waPay = (msg: string) => (props.studioWhatsapp ? whatsappUrl(props.studioWhatsapp, msg) : null)
 
   return (
     <div className="min-h-dvh bg-paper">
       {/* Portada a pantalla completa */}
-      <section className="relative h-dvh min-h-[520px] overflow-hidden bg-ink text-paper">
+      <section className="on-photo relative h-dvh min-h-[520px] overflow-hidden bg-ink text-paper">
         {cover?.thumb && (
           <motion.img
             src={cover.src && cover.type === 'image' ? cover.src : cover.thumb}
@@ -257,6 +278,31 @@ export function ClientGallery(props: {
         )}
       </header>
 
+      {props.paywall && (
+        <div className="mx-auto mt-6 max-w-[1600px] px-3 sm:px-6">
+          <div className="flex flex-col items-start justify-between gap-3 rounded-2xl border border-line bg-mist px-5 py-4 sm:flex-row sm:items-center">
+            <div className="flex items-start gap-3">
+              <Lock className="mt-0.5 size-4 shrink-0" />
+              <p className="text-sm">
+                <span className="font-semibold">Vista previa.</span> Liquida tu saldo de{' '}
+                <span className="font-semibold">{money(props.paywall.balance, props.paywall.currency)}</span> para ver y descargar tus fotos en alta resolución.
+              </p>
+            </div>
+            {props.paywall.canPayOnline ? (
+              <button onClick={() => pay('balance')} disabled={!!paying} className="btn-primary btn-sm shrink-0">
+                {paying === 'balance' ? <Loader2 className="size-4 animate-spin" /> : <Lock className="size-4" />} Pagar ahora
+              </button>
+            ) : (
+              waPay(`Hola, quiero liquidar el saldo de mi galería "${props.title}".`) && (
+                <a href={waPay(`Hola, quiero liquidar el saldo de mi galería "${props.title}".`)!} target="_blank" rel="noreferrer" className="btn-primary btn-sm shrink-0">
+                  <WhatsAppIcon className="size-4" /> Pagar por WhatsApp
+                </a>
+              )
+            )}
+          </div>
+        </div>
+      )}
+
       {props.message && (
         <p className="mx-auto max-w-2xl px-6 pt-10 text-center text-[15px] leading-relaxed text-ink-soft">{props.message}</p>
       )}
@@ -274,7 +320,7 @@ export function ClientGallery(props: {
         ) : (
           <div className="columns-2 gap-1.5 md:columns-3 xl:columns-4 2xl:columns-5">
             {visible.map((f, i) => (
-              <Tile key={f.id} file={f} fav={favorites.has(f.id)} allowDownload={allowDownload} onOpen={() => setIndex(i)} onFav={() => toggleFavorite(f.id)} />
+              <Tile key={f.id} file={f} fav={favorites.has(f.id)} allowDownload={allowDownload} watermark={props.paywall ? props.studioName : undefined} onOpen={() => setIndex(i)} onFav={() => toggleFavorite(f.id)} />
             ))}
           </div>
         )}
@@ -307,13 +353,37 @@ export function ClientGallery(props: {
         </a>
       </footer>
 
+      {ex && favorites.size > 0 && (
+        <div className="fixed inset-x-0 bottom-4 z-40 flex justify-center px-3">
+          <div className="flex max-w-xl flex-wrap items-center justify-center gap-x-4 gap-y-2 rounded-3xl bg-ink px-5 py-3 text-sm text-paper shadow-2xl sm:rounded-full">
+            <span className="flex items-center gap-2">
+              <Heart className="size-4 fill-current" />
+              {favorites.size} elegidas · {ex.included} incluidas
+              {extraCount > 0 && <span className="font-semibold"> · {extraCount} extra = {money(extraCount * ex.price, ex.currency)}</span>}
+            </span>
+            {extraCount > 0 && ex.price > 0 &&
+              (ex.canPayOnline ? (
+                <button onClick={() => pay('extras')} disabled={!!paying} className="btn btn-sm h-8 bg-paper text-ink hover:bg-paper/90">
+                  {paying === 'extras' ? <Loader2 className="size-4 animate-spin" /> : null} Pagar extras
+                </button>
+              ) : (
+                waPay(`Hola, elegí ${favorites.size} fotos en "${props.title}" (${extraCount} extra). ¿Cómo pago las extras?`) && (
+                  <a href={waPay(`Hola, elegí ${favorites.size} fotos en "${props.title}" (${extraCount} extra). ¿Cómo pago las extras?`)!} target="_blank" rel="noreferrer" className="btn btn-sm h-8 bg-paper text-ink hover:bg-paper/90">
+                    <WhatsAppIcon className="size-4" /> Avisar al estudio
+                  </a>
+                )
+              ))}
+          </div>
+        </div>
+      )}
+
       <AnimatePresence>
         {(zipState || toast) && (
           <motion.div
             initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: 10 }}
-            className="fixed bottom-6 left-1/2 z-[60] -translate-x-1/2 rounded-full bg-ink px-5 py-2.5 text-sm text-paper shadow-xl"
+            className={`fixed left-1/2 z-[60] -translate-x-1/2 rounded-full bg-ink px-5 py-2.5 text-sm text-paper shadow-xl ${ex && favorites.size > 0 ? 'bottom-24' : 'bottom-6'}`}
           >
             {zipState ? (
               <span className="flex items-center gap-2">
@@ -337,6 +407,7 @@ export function ClientGallery(props: {
             favorites={favorites}
             onFav={toggleFavorite}
             allowDownload={allowDownload}
+            watermark={props.paywall ? props.studioName : undefined}
           />
         )}
       </AnimatePresence>
@@ -360,14 +431,26 @@ function ToolButton({ label, active, disabled, onClick, children }: { label: str
 
 /* ─────────────────────────────── Tile ─────────────────────────────── */
 
-function Tile({ file, fav, allowDownload, onOpen, onFav }: { file: GalleryFile; fav: boolean; allowDownload: boolean; onOpen: () => void; onFav: () => void }) {
+function Watermark({ text }: { text: string }) {
+  return (
+    <div className="pointer-events-none absolute inset-0 grid select-none place-items-center overflow-hidden" aria-hidden="true">
+      <div className="grid -rotate-[24deg] gap-10 text-center text-sm font-semibold tracking-[0.3em] whitespace-nowrap text-white/45 uppercase [text-shadow:0_1px_2px_rgba(0,0,0,.35)]">
+        {Array.from({ length: 5 }, (_, i) => (
+          <span key={i}>{`${text} · vista previa · ${text}`}</span>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+function Tile({ file, fav, allowDownload, watermark, onOpen, onFav }: { file: GalleryFile; fav: boolean; allowDownload: boolean; watermark?: string; onOpen: () => void; onFav: () => void }) {
   const [loaded, setLoaded] = useState(false)
   const videoRef = useRef<HTMLVideoElement>(null)
   const ratio = file.width && file.height ? file.width / file.height : file.type === 'video' ? 16 / 9 : 1
 
   return (
     <div
-      className="group relative mb-1.5 break-inside-avoid overflow-hidden bg-fog"
+      className="on-photo group relative mb-1.5 break-inside-avoid overflow-hidden bg-fog"
       style={{ aspectRatio: String(ratio) }}
       onMouseEnter={() => file.type === 'video' && videoRef.current?.play().catch(() => null)}
       onMouseLeave={() => {
@@ -401,6 +484,7 @@ function Tile({ file, fav, allowDownload, onOpen, onFav }: { file: GalleryFile; 
           </span>
         )}
         {!loaded && file.thumb && <span className="skeleton absolute inset-0" />}
+        {watermark && <Watermark text={watermark} />}
         {file.type === 'video' && (
           <>
             <video ref={videoRef} src={file.src} muted loop playsInline preload="none" className="pointer-events-none absolute inset-0 size-full object-cover opacity-0 transition-opacity duration-500 group-hover:opacity-100" />
@@ -454,7 +538,9 @@ function Lightbox({
   favorites,
   onFav,
   allowDownload,
+  watermark,
 }: {
+  watermark?: string
   files: GalleryFile[]
   index: number
   setIndex: (i: number | null) => void
@@ -519,7 +605,7 @@ function Lightbox({
 
   return (
     <motion.div
-      className="fixed inset-0 z-50 flex flex-col bg-[#0b0b0b] text-paper"
+      className="on-photo fixed inset-0 z-50 flex flex-col bg-[#0b0b0b] text-paper"
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
@@ -565,7 +651,10 @@ function Lightbox({
             className="absolute inset-0 flex items-center justify-center px-2 sm:px-20"
           >
             {file.type === 'image' ? (
-              <img src={file.src} alt={file.name} draggable={false} className="max-h-full max-w-full object-contain select-none" style={{ backgroundImage: file.thumb ? `url(${file.thumb})` : undefined, backgroundSize: 'cover' }} />
+              <span className="relative inline-grid max-h-full max-w-full" onContextMenu={(e) => watermark && e.preventDefault()}>
+                <img src={file.src} alt={file.name} draggable={false} className="max-h-[calc(100dvh-9rem)] max-w-full object-contain select-none" style={{ backgroundImage: file.thumb ? `url(${file.thumb})` : undefined, backgroundSize: 'cover' }} />
+                {watermark && <Watermark text={watermark} />}
+              </span>
             ) : file.type === 'video' ? (
               <video src={file.src} poster={file.thumb ?? undefined} controls autoPlay playsInline onEnded={() => playing && go(1, true)} className="max-h-full max-w-full bg-ink" />
             ) : (

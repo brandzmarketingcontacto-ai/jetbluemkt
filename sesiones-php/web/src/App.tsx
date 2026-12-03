@@ -2,7 +2,7 @@ import { lazy, Suspense } from 'react'
 import { BrowserRouter, MemoryRouter, Route, Routes } from 'react-router'
 import { Loading, NotFound } from '@/components/Status'
 import { Entrar, Registro } from '@/pages/Auth'
-import { Confirmado, PagoDemo } from '@/pages/Booking'
+import { Confirmado, PagarSaldo, PagoDemo } from '@/pages/Booking'
 import { ContractPage } from '@/pages/Contract'
 import { Home } from '@/pages/Home'
 import { ProfilePage } from '@/pages/Profile'
@@ -14,6 +14,7 @@ const AdminHome = lazy(() => admin().then((m) => ({ default: m.AdminHome })))
 const Entregas = lazy(() => admin().then((m) => ({ default: m.Entregas })))
 const EntregaEditor = lazy(() => admin().then((m) => ({ default: m.EntregaEditor })))
 const Perfil = lazy(() => admin().then((m) => ({ default: m.Perfil })))
+const Finanzas = lazy(() => import('@/pages/Finance').then((m) => ({ default: m.Finanzas })))
 const Super = lazy(() => admin().then((m) => ({ default: m.Super })))
 const ClientGalleryPage = lazy(() => import('@/pages/ClientGalleryPage').then((m) => ({ default: m.ClientGalleryPage })))
 
@@ -42,10 +43,12 @@ export function App() {
           <Route path="entregas" element={<Entregas />} />
           <Route path="entregas/:id" element={<EntregaEditor />} />
           <Route path="perfil" element={<Perfil />} />
+          <Route path="finanzas" element={<Finanzas />} />
           <Route path="super" element={<Super />} />
         </Route>
         <Route path="/:handle" element={<ProfilePage />} />
         <Route path="/:handle/confirmado" element={<Confirmado />} />
+        <Route path="/:handle/pagar" element={<PagarSaldo />} />
         <Route path="*" element={<NotFound />} />
       </Routes>
       </Suspense>

@@ -6,6 +6,12 @@
     <meta name="theme-color" content="#ffffff" />
     <meta name="description" content="Agenda, cobra y entrega. Tu link de reservas y galería para fotógrafos y videógrafos." />
     <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+    <script>
+      try {
+        var t = localStorage.getItem('theme') || 'system'
+        if (t === 'dark' || (t === 'system' && matchMedia('(prefers-color-scheme: dark)').matches)) document.documentElement.classList.add('dark')
+      } catch (e) {}
+    </script>
     <title>Sesiones — Link de reservas para fotógrafos y videógrafos</title>
   </head>
   <body>

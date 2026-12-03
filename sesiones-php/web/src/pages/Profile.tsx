@@ -16,12 +16,13 @@ function hostOf(url: string) {
   }
 }
 
-type Data = { profile: PublicProfile; images: { avatarUrl: string | null; coverUrl: string | null; packages?: Record<string, string> } }
+type Data = { profile: PublicProfile; images: { avatarUrl: string | null; coverUrl: string | null; packages?: Record<string, string> }; ref?: string | null }
 
 export function ProfilePage() {
   const { handle = '' } = useParams()
   const [sp] = useSearchParams()
-  const { data, error, loading } = useApi<Data>(`/api/profiles/${encodeURIComponent(handle.toLowerCase())}`)
+  const ref = sp.get('ref') ?? ''
+  const { data, error, loading } = useApi<Data>(`/api/profiles/${encodeURIComponent(handle.toLowerCase())}${ref ? `?ref=${encodeURIComponent(ref)}` : ''}`)
   useTitle(data ? `${data.profile.displayName} — Agenda tu sesión` : undefined)
   if (loading && !data) return <Loading />
   if (error || !data) return <NotFound title="Perfil no encontrado" />
@@ -36,7 +37,7 @@ export function ProfilePage() {
     <div className="min-h-dvh">
       {/* Tarjeta digital */}
       <section className="mx-auto max-w-6xl px-3 pt-3 sm:px-5 sm:pt-5">
-        <div className="relative h-48 overflow-hidden rounded-[28px] bg-ink sm:h-72 sm:rounded-[36px]">
+        <div className="on-photo relative h-48 overflow-hidden rounded-[28px] bg-ink sm:h-72 sm:rounded-[36px]">
           {coverUrl ? (
             <img src={coverUrl} alt="" className="size-full object-cover" />
           ) : (
@@ -134,7 +135,7 @@ export function ProfilePage() {
           <p className="eyebrow">Agenda</p>
           <h2 className="mt-2 text-2xl font-semibold tracking-tight sm:text-3xl">Reserva tu sesión</h2>
         </div>
-        <BookingFlow profile={profile} initialPackage={paquete} cancelled={cancelled} packageImages={data.images.packages ?? {}} />
+        <BookingFlow profile={profile} initialPackage={paquete} cancelled={cancelled} packageImages={data.images.packages ?? {}} refCode={data.ref ?? undefined} />
       </section>
 
       {wa && (

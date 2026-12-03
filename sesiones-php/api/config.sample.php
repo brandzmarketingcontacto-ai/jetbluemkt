@@ -34,6 +34,9 @@ return [
     //     ['id' => 'fundador', 'name' => 'Fundador', 'monthly' => 89, 'yearly' => 890, 'storageGb' => 100, 'highlight' => true, 'badge' => 'Primeros 50', 'features' => ['Galerías con 100 GB']],
     // ],
 
+    // Solo para pruebas: simula pagos cuando un fotógrafo no tiene Stripe. En producción déjalo en false.
+    'demo_payments' => false,
+
     // Super admin: entra en /entrar con este usuario (o el correo) y contraseña.
     'superadmin' => [
         'user' => 'admin',

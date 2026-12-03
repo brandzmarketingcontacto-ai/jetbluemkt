@@ -17,11 +17,13 @@ export function BookingFlow({
   initialPackage,
   cancelled,
   packageImages = {},
+  refCode,
 }: {
   profile: PublicProfile
   initialPackage?: string
   cancelled?: boolean
   packageImages?: Record<string, string>
+  refCode?: string
 }) {
   const { services, settings: s } = profile
   const money = (c: number) => formatMoney(c, s.currency)
@@ -85,7 +87,7 @@ export function BookingFlow({
       const res = await fetch('/api/bookings', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ handle: profile.handle, packageId, date, time, payMode, client }),
+        body: JSON.stringify({ handle: profile.handle, packageId, date, time, payMode, client, ref: refCode }),
       })
       const data = await res.json()
       if (!res.ok) {

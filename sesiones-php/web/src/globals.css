@@ -32,6 +32,31 @@
   --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
 }
 
+/* Modo oscuro: se invierten los tokens. "ink" sigue siendo el color de contraste. */
+html.dark {
+  color-scheme: dark;
+  --color-ink: #f4f4f2;
+  --color-ink-soft: #d4d4d1;
+  --color-paper: #0b0b0b;
+  --color-mist: #151515;
+  --color-fog: #202020;
+  --color-line: #2a2a2a;
+  --color-muted: #a1a1a1;
+  --color-subtle: #6e6e6e;
+}
+
+/* Elementos sobre fotos (portadas, visor, firmas): siempre con la paleta clara. */
+.on-photo {
+  --color-ink: #0a0a0a;
+  --color-ink-soft: #262626;
+  --color-paper: #ffffff;
+  --color-mist: #f6f6f5;
+  --color-fog: #efefed;
+  --color-line: #e8e8e6;
+  --color-muted: #737373;
+  --color-subtle: #a3a3a3;
+}
+
 html {
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;

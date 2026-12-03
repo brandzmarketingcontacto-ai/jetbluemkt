@@ -1,5 +1,6 @@
 import Link from 'next/link'
 import { Logo } from './Logo'
+import { ThemeToggle } from './ThemeToggle'
 
 export function SiteHeader() {
   return (
@@ -13,6 +14,7 @@ export function SiteHeader() {
           <a href="#precios" className="transition hover:text-ink">Precios</a>
         </nav>
         <div className="flex items-center gap-1">
+          <ThemeToggle />
           <Link href="/entrar" className="btn btn-sm hidden text-muted hover:text-ink sm:inline-flex">
             Entrar
           </Link>

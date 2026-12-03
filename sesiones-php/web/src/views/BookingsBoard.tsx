@@ -5,6 +5,7 @@ import { AnimatePresence, motion } from 'motion/react'
 import { ArrowUpRight, Check, ChevronDown, Copy, FileSignature, FolderPlus, Loader2, Mail, Phone, Plus, Search, Trash2, Wallet, X } from 'lucide-react'
 import { siteOrigin } from '@/lib/nav'
 import { WhatsAppIcon } from '@/components/Icons'
+import { QuoteModal } from './QuoteModal'
 import { useMemo, useState } from 'react'
 import type { Booking, BookingStatus, Payment } from '@/lib/types'
 import { formatDateLong, formatTime, nowIn } from '@/lib/dates'
@@ -33,6 +34,7 @@ export function BookingsBoard({
   currency,
   timeZone,
   depositPercent,
+  canPayOnline = false,
 }: {
   initial: Booking[]
   galleryCount: number
@@ -40,6 +42,7 @@ export function BookingsBoard({
   currency: string
   timeZone: string
   depositPercent: number
+  canPayOnline?: boolean
 }) {
   const formatMoneyC = (c: number) => formatMoney(c, currency)
   const router = useRouter()
@@ -49,6 +52,7 @@ export function BookingsBoard({
   const [open, setOpen] = useState<string | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
   const [paying, setPaying] = useState<Booking | null>(null)
+  const [quoting, setQuoting] = useState(false)
   const today = useMemo(() => nowIn(timeZone).date, [timeZone])
 
   const stats = useMemo(() => {
@@ -134,6 +138,25 @@ export function BookingsBoard({
     }
   }
 
+  async function addExpense(b: Booking, concept: string, amount: string) {
+    const res = await fetch(`/api/admin/bookings/${b.id}/expenses`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ concept, amount }),
+    })
+    const out = await res.json()
+    if (!res.ok) throw new Error(out.error ?? 'No se pudo guardar')
+    setBookings((all) => all.map((x) => (x.id === b.id ? out.booking : x)))
+  }
+
+  async function removeExpense(b: Booking, eid: string) {
+    const res = await fetch(`/api/admin/bookings/${b.id}/expenses?eid=${eid}`, { method: 'DELETE' })
+    if (res.ok) {
+      const { booking } = await res.json()
+      setBookings((all) => all.map((x) => (x.id === b.id ? booking : x)))
+    }
+  }
+
   async function makeContract(b: Booking) {
     setBusy(b.id)
     const res = await fetch(`/api/admin/bookings/${b.id}/contract`, { method: 'POST' })
@@ -150,7 +173,7 @@ export function BookingsBoard({
   const reminder = (b: Booking) =>
     whatsappUrl(
       b.client.phone ?? '',
-      `Hola ${b.client.name.split(' ')[0]}, te comparto el saldo de tu sesión ${b.serviceName} (${b.packageName}) del ${formatDateLong(b.date).toLowerCase()}: ${formatMoneyC(balanceOf(b))}. ¡Gracias!`,
+      `Hola ${b.client.name.split(' ')[0]}, te comparto el saldo de tu sesión ${b.serviceName} (${b.packageName}) del ${formatDateLong(b.date).toLowerCase()}: ${formatMoneyC(balanceOf(b))}.${canPayOnline ? ` Puedes pagarlo aquí: ${siteOrigin()}/${handle}/pagar?b=${b.id}` : ''} ¡Gracias!`,
     )
 
   const filters: [Filter, string, number][] = [
@@ -168,9 +191,14 @@ export function BookingsBoard({
           <p className="eyebrow">Agenda</p>
           <h1 className="mt-2 text-3xl font-semibold tracking-tight">Sesiones</h1>
         </div>
-        <Link href={`/${handle}`} target="_blank" className="btn-ghost btn-sm self-start">
-          Mi página /{handle} <ArrowUpRight className="size-3.5" />
-        </Link>
+        <div className="flex flex-wrap gap-2 self-start">
+          <button onClick={() => setQuoting(true)} className="btn-primary btn-sm">
+            <WhatsAppIcon className="size-4" /> Cotizar
+          </button>
+          <Link href={`/${handle}`} target="_blank" className="btn-ghost btn-sm">
+            Mi página /{handle} <ArrowUpRight className="size-3.5" />
+          </Link>
+        </div>
       </div>
 
       <div className="mt-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -308,6 +336,9 @@ export function BookingsBoard({
                                 )}
                               </div>
                               {b.status !== 'cancelled' && (
+                                <ExpensesBlock booking={b} money={formatMoneyC} onAdd={(c, a) => addExpense(b, c, a)} onRemove={(eid) => removeExpense(b, eid)} />
+                              )}
+                              {b.status !== 'cancelled' && (
                                 <ContractBlock
                                   booking={b}
                                   busy={busy === b.id}
@@ -361,6 +392,8 @@ export function BookingsBoard({
         ))}
       </div>
 
+      <AnimatePresence>{quoting && <QuoteModal onClose={() => setQuoting(false)} />}</AnimatePresence>
+
       <AnimatePresence>
         {paying && (
           <PaymentModal
@@ -376,6 +409,78 @@ export function BookingsBoard({
           />
         )}
       </AnimatePresence>
+    </div>
+  )
+}
+
+function ExpensesBlock({
+  booking,
+  money,
+  onAdd,
+  onRemove,
+}: {
+  booking: Booking
+  money: (c: number) => string
+  onAdd: (concept: string, amount: string) => Promise<void>
+  onRemove: (eid: string) => void
+}) {
+  const [concept, setConcept] = useState('')
+  const [amount, setAmount] = useState('')
+  const [saving, setSaving] = useState(false)
+  const expenses = booking.expenses ?? []
+  const total = expenses.reduce((s, e) => s + e.amount, 0)
+  const profit = booking.price - total - (booking.commission ?? 0)
+  return (
+    <div className="max-w-md rounded-2xl border border-line bg-paper p-3">
+      <div className="flex items-center justify-between">
+        <p className="text-xs font-semibold tracking-wide text-muted uppercase">Gastos y ganancia</p>
+        <p className="text-xs tabular-nums">
+          Ganancia <span className={`font-semibold ${profit < 0 ? 'text-bad' : ''}`}>{money(profit)}</span>
+        </p>
+      </div>
+      {(expenses.length > 0 || booking.commission) && (
+        <ul className="mt-2 space-y-1 text-xs">
+          {expenses.map((e) => (
+            <li key={e.id} className="group flex items-center justify-between gap-2">
+              <span className="text-muted">{e.concept}</span>
+              <span className="flex items-center gap-1 tabular-nums">
+                −{money(e.amount)}
+                <button onClick={() => onRemove(e.id)} className="grid size-6 place-items-center rounded-full text-subtle opacity-0 transition group-hover:opacity-100 hover:text-bad" aria-label="Borrar gasto">
+                  <Trash2 className="size-3" />
+                </button>
+              </span>
+            </li>
+          ))}
+          {booking.commission ? (
+            <li className="flex items-center justify-between gap-2">
+              <span className="text-muted">Comisión {booking.planner ?? 'planner'}</span>
+              <span className="pr-7 tabular-nums">−{money(booking.commission)}</span>
+            </li>
+          ) : null}
+        </ul>
+      )}
+      <form
+        className="mt-2 flex gap-1.5"
+        onSubmit={async (e) => {
+          e.preventDefault()
+          if (!concept.trim() || !Number(amount)) return
+          setSaving(true)
+          try {
+            await onAdd(concept, amount)
+            setConcept('')
+            setAmount('')
+          } finally {
+            setSaving(false)
+          }
+        }}
+      >
+        <input className="input h-8 min-w-0 flex-1 rounded-xl px-3 text-xs" placeholder="Segundo fotógrafo, álbum, gasolina…" value={concept} onChange={(e) => setConcept(e.target.value)} />
+        <input className="input h-8 w-20 rounded-xl px-3 text-xs tabular-nums" inputMode="decimal" placeholder="$" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ''))} />
+        <button className="btn-ghost btn-sm h-8 shrink-0 px-3" disabled={saving || !concept.trim() || !Number(amount)} aria-label="Agregar gasto">
+          {saving ? <Loader2 className="size-3.5 animate-spin" /> : <Plus className="size-3.5" />}
+        </button>
+      </form>
+      {total > 0 && <p className="mt-1.5 text-[11px] text-subtle">Total gastos {money(total)} · precio {money(booking.price)}</p>}
     </div>
   )
 }
@@ -448,7 +553,7 @@ function PaymentModal({
   const [error, setError] = useState<string | null>(null)
   return (
     <motion.div
-      className="fixed inset-0 z-50 grid place-items-end bg-ink/30 p-3 backdrop-blur-sm sm:place-items-center"
+      className="fixed inset-0 z-50 grid place-items-end bg-black/50 p-3 backdrop-blur-sm sm:place-items-center"
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}

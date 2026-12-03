@@ -59,12 +59,15 @@ const DEFAULT_CONTRACT = "CONTRATO DE PRESTACIÓN DE SERVICIOS FOTOGRÁFICOS\n\n
 function default_plans(): array
 {
     return [
-        ['id' => 'trial', 'name' => 'Prueba gratis', 'monthly' => 0, 'yearly' => 0, 'storageGb' => 20, 'days' => 14, 'public' => false,
-            'features' => ['14 días con todas las funciones', 'Sin tarjeta']],
-        ['id' => 'fundador', 'name' => 'Fundador', 'monthly' => 89, 'yearly' => 890, 'storageGb' => 100, 'badge' => 'Primeros 50 estudios', 'highlight' => true,
-            'features' => ['Galerías con 100 GB', 'Tu página de reservas y tarjeta digital', 'Contratos con firma desde el celular', 'Abonos y quién te debe', 'Recordatorios por WhatsApp', 'Precio congelado para siempre']],
-        ['id' => 'pro', 'name' => 'Pro', 'monthly' => 169, 'yearly' => 1690, 'storageGb' => 200,
-            'features' => ['Galerías con 200 GB', 'Todo lo del plan Fundador', 'Eventos y clientes ilimitados', 'Soporte por WhatsApp']],
+        ['id' => 'gratis', 'name' => 'Gratis', 'monthly' => 0, 'yearly' => 0, 'storageGb' => 5, 'maxGalleries' => 1,
+            'features' => ['1 galería activa con 5 GB', 'Tu página de reservas y tarjeta digital', 'Agenda con o sin pago', 'Para siempre, sin tarjeta']],
+        ['id' => 'trial', 'name' => 'Prueba gratis', 'monthly' => 0, 'yearly' => 0, 'storageGb' => 150, 'days' => 14, 'public' => false,
+            'features' => ['14 días con todo lo del plan Fundador']],
+        ['id' => 'fundador', 'name' => 'Fundador', 'monthly' => 99, 'yearly' => 990, 'storageGb' => 150, 'badge' => 'Primeros 50 estudios', 'highlight' => true,
+            'regularMonthly' => 189, 'regularYearly' => 1890,
+            'features' => ['Galerías con 150 GB para fotos y videos', 'Eventos y clientes ilimitados', 'Cobros en línea: anticipo, abonos y saldo', 'Galería bloqueada hasta que te liquiden', 'Contratos que tu cliente firma desde el celular', 'Abonos, gastos, ganancia real y socios', 'Cotizaciones y recordatorios por WhatsApp', 'Avisos en tu celular', 'Precio congelado para siempre']],
+        ['id' => 'pro', 'name' => 'Pro', 'monthly' => 189, 'yearly' => 1890, 'storageGb' => 300,
+            'features' => ['Galerías con 300 GB', 'Todo lo del plan Fundador', 'Links para wedding planners con comisión', 'Venta de fotos extra en la galería', 'Soporte por WhatsApp']],
         ['id' => 'estudio', 'name' => 'Estudio', 'monthly' => 349, 'yearly' => 3490, 'storageGb' => 1000,
             'features' => ['Galerías con 1 TB', 'Todo lo del plan Pro', 'Ideal para bodas y video', 'Soporte prioritario']],
     ];
@@ -82,16 +85,24 @@ function plan_by_id(string $id): array
     return plans()[0];
 }
 
-/** Plan vigente, días restantes y si ya venció. */
+/** Plan vigente. Si la prueba o el plan pagado vencen, la cuenta pasa al plan Gratis. */
 function plan_info(array $u): array
 {
     $plan = $u['plan'] ?? ['id' => 'trial', 'until' => gmdate('Y-m-d', strtotime($u['createdAt'] ?? 'now') + 14 * 86400)];
     $p = plan_by_id((string)$plan['id']);
     $until = $plan['until'] ?? null;
     $daysLeft = $until ? (int)ceil((strtotime("$until 23:59:59 UTC") - time()) / 86400) : null;
+    $endedFrom = null;
+    if ($daysLeft !== null && $daysLeft < 0 && $p['id'] !== 'gratis') {
+        $endedFrom = $p['name'];
+        $p = plan_by_id('gratis');
+        $until = null;
+        $daysLeft = null;
+    }
     return [
         'id' => $p['id'], 'name' => $p['name'], 'storageGb' => (int)$p['storageGb'], 'until' => $until,
-        'daysLeft' => $daysLeft, 'expired' => $daysLeft !== null && $daysLeft < 0, 'trial' => $p['id'] === 'trial',
+        'daysLeft' => $daysLeft, 'expired' => false, 'trial' => $p['id'] === 'trial', 'free' => $p['id'] === 'gratis',
+        'maxGalleries' => $p['maxGalleries'] ?? null, 'endedFrom' => $endedFrom,
     ];
 }
 
@@ -175,8 +186,32 @@ function save_user(array $u): void
 /** Datos públicos (sin correo de acceso, contraseña ni estado interno). */
 function public_profile(array $u): array
 {
-    unset($u['email'], $u['passwordHash'], $u['createdAt'], $u['suspended']);
+    unset($u['email'], $u['passwordHash'], $u['createdAt'], $u['suspended'], $u['plan'], $u['stripe'], $u['push'], $u['icalToken']);
     return $u;
+}
+
+/** Perfil que ve el público: sin datos internos (socios, planners, contrato). */
+function visitor_profile(array $u): array
+{
+    $p = public_profile($u);
+    unset($p['partners'], $p['planners'], $p['contractTemplate'], $p['reviewsPending']);
+    $p['hasOnlinePayments'] = function_exists('can_charge') && can_charge($u);
+    if (!$p['hasOnlinePayments']) $p['settings']['payOptions'] = ['deposit' => false, 'full' => false, 'later' => true];
+    return $p;
+}
+
+/** Wedding planner por código (para links con comisión incluida). */
+function planner_by_code(array $u, string $code): ?array
+{
+    foreach ($u['planners'] ?? [] as $p) if (strcasecmp($p['code'], $code) === 0) return $p;
+    return null;
+}
+
+/** Precio con la comisión del planner incluida (redondeado a pesos). */
+function with_markup(int $price, ?array $planner): int
+{
+    if (!$planner) return $price;
+    return (int)(round($price * (1 + $planner['percent'] / 100) / 100) * 100);
 }
 
 function profile_images(array $u): array

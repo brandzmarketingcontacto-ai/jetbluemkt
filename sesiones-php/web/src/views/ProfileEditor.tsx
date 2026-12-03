@@ -238,7 +238,7 @@ export function ProfileEditor({
                 ) : (
                   <span className="grid size-full place-items-center text-2xl font-semibold text-paper">{initials(p.displayName || '?')}</span>
                 )}
-                <span className="absolute inset-0 grid place-items-center bg-ink/50 text-paper opacity-0 transition group-hover:opacity-100">
+                <span className="on-photo absolute inset-0 grid place-items-center bg-ink/50 text-paper opacity-0 transition group-hover:opacity-100">
                   {uploading === 'avatar' ? <Loader2 className="size-5 animate-spin" /> : <Camera className="size-5" />}
                 </span>
               </button>
@@ -397,6 +397,7 @@ export function ProfileEditor({
                 <NumberInput value={s.holdMinutes} min={10} max={240} suffix="min" onChange={(v) => setS('holdMinutes', v)} />
               </Field>
             </div>
+            <StripeConnect />
             <p className="mt-4 text-xs text-muted">
               {payModesOn.length === 1 && payModesOn[0] === 'later'
                 ? 'Tus clientes agendarán sin pagar en línea.'
@@ -507,6 +508,54 @@ export function ProfileEditor({
                 </button>
               )}
             </div>
+          </Section>
+
+          {/* Wedding planners */}
+          <Section title="Wedding planners" desc="Un link para cada planner. Sus clientes ven tus precios con su comisión ya incluida.">
+            <div className="space-y-2">
+              {(p.planners ?? []).map((pl, i) => (
+                <div key={i} className="rounded-2xl border border-line p-3">
+                  <div className="flex items-center gap-2">
+                    <input
+                      className="input h-10 min-w-0 flex-1 text-sm"
+                      placeholder="Nombre del planner"
+                      value={pl.name}
+                      onChange={(e) => set('planners', (p.planners ?? []).map((x, j) => (j === i ? { ...x, name: e.target.value } : x)))}
+                    />
+                    <div className="flex h-10 w-24 items-center rounded-2xl border border-line px-3 focus-within:border-ink">
+                      <input
+                        className="min-w-0 flex-1 bg-transparent text-sm tabular-nums outline-none"
+                        inputMode="decimal"
+                        value={pl.percent}
+                        onChange={(e) => set('planners', (p.planners ?? []).map((x, j) => (j === i ? { ...x, percent: Number(e.target.value.replace(/[^\d.]/g, '')) || 0 } : x)))}
+                      />
+                      <span className="text-xs text-muted">%</span>
+                    </div>
+                    <IconBtn label="Quitar planner" onClick={() => set('planners', (p.planners ?? []).filter((_, j) => j !== i))}>
+                      <Trash2 className="size-4" />
+                    </IconBtn>
+                  </div>
+                  {pl.code ? (
+                    <p className="mt-2 flex items-center gap-2 truncate font-mono text-xs text-muted">
+                      {origin.replace(/^https?:\/\//, '')}/{savedHandle}?ref={pl.code}
+                      <button
+                        type="button"
+                        onClick={() => navigator.clipboard.writeText(`${origin}/${savedHandle}?ref=${pl.code}`).catch(() => null)}
+                        className="rounded-full p-1 hover:bg-mist hover:text-ink"
+                        aria-label="Copiar link del planner"
+                      >
+                        <Copy className="size-3.5" />
+                      </button>
+                    </p>
+                  ) : (
+                    <p className="mt-2 text-xs text-subtle">Guarda para generar su link.</p>
+                  )}
+                </div>
+              ))}
+            </div>
+            <button type="button" onClick={() => set('planners', [...(p.planners ?? []), { name: '', code: '', percent: 10 }])} className="btn btn-sm mt-2 text-muted hover:text-ink">
+              <Plus className="size-4" /> Agregar planner
+            </button>
           </Section>
 
           {/* Contrato */}
@@ -654,6 +703,83 @@ export function ProfileEditor({
           </motion.div>
         )}
       </AnimatePresence>
+    </div>
+  )
+}
+
+function StripeConnect() {
+  const [state, setState] = useState<{ connected: boolean; hint?: string | null; mode?: string | null; demo?: boolean } | null>(null)
+  const [secret, setSecret] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  useEffect(() => {
+    fetch('/api/admin/payments').then((r) => r.json()).then(setState).catch(() => null)
+  }, [])
+  if (!state) return null
+  return (
+    <div className={`mt-5 rounded-3xl border p-4 ${state.connected ? 'border-ok/30 bg-ok/5' : 'border-line bg-mist/50'}`}>
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <p className="text-sm font-semibold">{state.connected ? 'Stripe conectado' : 'Cobra en línea con Stripe'}</p>
+          <p className="mt-0.5 text-xs text-muted">
+            {state.connected
+              ? `Los pagos llegan directo a tu cuenta (${state.hint}${state.mode === 'test' ? ' · modo prueba' : ''}).`
+              : 'Tarjeta, OXXO y más. El dinero llega directo a tu cuenta de Stripe. Sin Stripe, tus clientes solo pueden reservar sin pago.'}
+          </p>
+        </div>
+        {state.connected && (
+          <button
+            type="button"
+            onClick={async () => {
+              setBusy(true)
+              await fetch('/api/admin/payments', { method: 'DELETE' })
+              setState({ connected: false })
+              setBusy(false)
+            }}
+            className="btn btn-sm shrink-0 text-bad hover:bg-bad/5"
+            disabled={busy}
+          >
+            Desconectar
+          </button>
+        )}
+      </div>
+      {!state.connected && (
+        <>
+          <div className="mt-3 flex gap-2">
+            <input
+              id="stripe-secret"
+              type="password"
+              autoComplete="off"
+              className="input h-10 min-w-0 flex-1 bg-paper font-mono text-xs"
+              placeholder="sk_live_… o rk_live_…"
+              value={secret}
+              onChange={(e) => setSecret(e.target.value.trim())}
+            />
+            <button
+              type="button"
+              disabled={busy || secret.length < 20}
+              onClick={async () => {
+                setBusy(true)
+                setError(null)
+                const r = await fetch('/api/admin/payments', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ secret }) })
+                const out = await r.json()
+                setBusy(false)
+                if (!r.ok) return setError(out.error ?? 'No se pudo conectar')
+                setSecret('')
+                setState(out)
+              }}
+              className="btn-primary btn-sm h-10"
+            >
+              {busy ? <Loader2 className="size-4 animate-spin" /> : 'Conectar'}
+            </button>
+          </div>
+          {error && <p className="mt-2 text-xs text-bad">{error}</p>}
+          <p className="mt-2 text-[11px] text-subtle">
+            En Stripe: Desarrolladores → Claves de API → crea una clave restringida con permiso de escritura en "Checkout Sessions". Se guarda cifrada.
+            {state.demo && ' (Este servidor está en modo demostración: los pagos se simulan.)'}
+          </p>
+        </>
+      )}
     </div>
   )
 }

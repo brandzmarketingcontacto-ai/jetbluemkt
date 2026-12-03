@@ -3,14 +3,34 @@ import { Loader2, Lock } from 'lucide-react'
 import { useState } from 'react'
 import { hardNavigate } from '@/lib/nav'
 
-export function DemoPayForm({ bookingId, handle, email }: { bookingId: string; handle: string; email: string }) {
+export function DemoPayForm({
+  bookingId,
+  handle,
+  email,
+  kind = 'reserva',
+  amount,
+  next,
+  extra = {},
+}: {
+  bookingId: string
+  handle: string
+  email: string
+  kind?: string
+  amount?: number
+  next?: string
+  extra?: Record<string, string>
+}) {
   const [loading, setLoading] = useState(false)
 
   async function submit(e: React.FormEvent) {
     e.preventDefault()
     setLoading(true)
-    await fetch(`/api/bookings/${bookingId}/demo-pay`, { method: 'POST' })
-    hardNavigate(`/${handle}/confirmado?b=${bookingId}`)
+    await fetch(`/api/bookings/${bookingId}/demo-pay`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ kind, amount, ...extra }),
+    })
+    hardNavigate(next || `/${handle}/confirmado?b=${bookingId}`)
   }
 
   return (

@@ -194,9 +194,10 @@ const routes: [string, RegExp, Handler][] = []
 const route = (method: string, re: string, h: Handler) => routes.push([method, new RegExp(`^${re}$`), h])
 
 const PLANS = [
-  { id: 'trial', name: 'Prueba gratis', monthly: 0, yearly: 0, storageGb: 20, public: false, features: ['14 días con todas las funciones', 'Sin tarjeta'] },
-  { id: 'fundador', name: 'Fundador', monthly: 89, yearly: 890, storageGb: 100, badge: 'Primeros 50 estudios', highlight: true, features: ['Galerías con 100 GB', 'Tu página de reservas y tarjeta digital', 'Contratos con firma desde el celular', 'Abonos y quién te debe', 'Recordatorios por WhatsApp', 'Precio congelado para siempre'] },
-  { id: 'pro', name: 'Pro', monthly: 169, yearly: 1690, storageGb: 200, features: ['Galerías con 200 GB', 'Todo lo del plan Fundador', 'Eventos y clientes ilimitados', 'Soporte por WhatsApp'] },
+  { id: 'gratis', name: 'Gratis', monthly: 0, yearly: 0, storageGb: 5, maxGalleries: 1, features: ['1 galería activa con 5 GB', 'Tu página de reservas y tarjeta digital', 'Agenda con o sin pago', 'Para siempre, sin tarjeta'] },
+  { id: 'trial', name: 'Prueba gratis', monthly: 0, yearly: 0, storageGb: 150, public: false, features: ['14 días con todo lo del plan Fundador'] },
+  { id: 'fundador', name: 'Fundador', monthly: 99, yearly: 990, storageGb: 150, badge: 'Primeros 50 estudios', highlight: true, regularMonthly: 189, regularYearly: 1890, features: ['Galerías con 150 GB para fotos y videos', 'Eventos y clientes ilimitados', 'Cobros en línea: anticipo, abonos y saldo', 'Galería bloqueada hasta que te liquiden', 'Contratos que tu cliente firma desde el celular', 'Abonos, gastos, ganancia real y socios', 'Cotizaciones y recordatorios por WhatsApp', 'Avisos en tu celular', 'Precio congelado para siempre'] },
+  { id: 'pro', name: 'Pro', monthly: 189, yearly: 1890, storageGb: 300, features: ['Galerías con 300 GB', 'Todo lo del plan Fundador', 'Links para wedding planners con comisión', 'Venta de fotos extra en la galería', 'Soporte por WhatsApp'] },
   { id: 'estudio', name: 'Estudio', monthly: 349, yearly: 3490, storageGb: 1000, features: ['Galerías con 1 TB', 'Todo lo del plan Pro', 'Ideal para bodas y video', 'Soporte prioritario'] },
 ]
 const userPlans = new Map<string, { id: string; until: string | null }>([
@@ -207,7 +208,7 @@ function planInfo(userId: string) {
   const up = userPlans.get(userId) ?? { id: 'trial', until: addDays(today, 14) }
   const p = PLANS.find((x) => x.id === up.id) ?? PLANS[0]
   const daysLeft = up.until ? Math.ceil((new Date(`${up.until}T23:59:59Z`).getTime() - Date.now()) / 864e5) : null
-  return { id: p.id, name: p.name, storageGb: p.storageGb, until: up.until, daysLeft, expired: daysLeft !== null && daysLeft < 0, trial: p.id === 'trial' }
+  return { id: p.id, name: p.name, storageGb: p.storageGb, until: up.until, daysLeft, expired: false, trial: p.id === 'trial', free: p.id === 'gratis', maxGalleries: (p as { maxGalleries?: number }).maxGalleries ?? null, endedFrom: null }
 }
 const usage = (userId: string) => galleries.filter((g) => g.userId === userId).reduce((s, g) => s + g.files.reduce((t, f) => t + f.size, 0), 0)
 

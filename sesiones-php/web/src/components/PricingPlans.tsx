@@ -13,6 +13,8 @@ export type Plan = {
   features: string[]
   badge?: string
   highlight?: boolean
+  regularMonthly?: number
+  regularYearly?: number
 }
 
 const mxn = (n: number) => `$${n.toLocaleString('es-MX')}`
@@ -38,7 +40,7 @@ export function PricingPlans() {
         ))}
       </div>
 
-      <div className={`mt-8 grid gap-4 ${plans.length >= 3 ? 'lg:grid-cols-3' : 'md:grid-cols-2'}`}>
+      <div className={`mt-8 grid gap-4 md:grid-cols-2 ${plans.length >= 4 ? 'xl:grid-cols-4' : 'lg:grid-cols-3'}`}>
         {plans.length === 0 &&
           Array.from({ length: 3 }, (_, i) => <div key={i} className="skeleton h-96 rounded-3xl" />)}
         {plans.map((p) => (
@@ -52,8 +54,17 @@ export function PricingPlans() {
               <span className={`text-sm ${p.highlight ? 'text-paper/60' : 'text-muted'}`}>MXN / {yearly ? 'año' : 'mes'}</span>
             </p>
             <p className={`mt-1 text-sm ${p.highlight ? 'text-paper/60' : 'text-muted'}`}>
-              {yearly ? `Equivale a ${mxn(Math.round(p.yearly / 12))} al mes` : `O ${mxn(p.yearly)} al año`}
+              {p.monthly === 0
+                ? 'Para siempre'
+                : yearly
+                  ? `Equivale a ${mxn(Math.round(p.yearly / 12))} al mes`
+                  : `O ${mxn(p.yearly)} al año (2 meses gratis)`}
             </p>
+            {p.regularMonthly && (
+              <p className={`mt-1 text-xs ${p.highlight ? 'text-paper/50' : 'text-subtle'}`}>
+                Precio normal: <span className="line-through">{mxn(yearly ? (p.regularYearly ?? 0) : p.regularMonthly)}</span>
+              </p>
+            )}
             <ul className="mt-6 flex-1 space-y-2.5 text-sm">
               {p.features.map((f) => (
                 <li key={f} className="flex items-start gap-2.5">
@@ -63,12 +74,12 @@ export function PricingPlans() {
               ))}
             </ul>
             <Link href="/registro" className={`btn mt-8 w-full ${p.highlight ? 'bg-paper text-ink hover:bg-paper/90' : 'bg-ink text-paper hover:bg-ink-soft'}`}>
-              Probar 14 días gratis
+              {p.monthly === 0 ? 'Empezar gratis' : 'Probar 14 días gratis'}
             </Link>
           </div>
         ))}
       </div>
-      <p className="mt-5 text-sm text-muted">Todos los planes empiezan con 14 días gratis, sin tarjeta. Precios en pesos mexicanos.</p>
+      <p className="mt-5 text-sm text-muted">Cada cuenta nueva tiene 14 días con todo incluido. Si no eliges plan, se queda en Gratis. Precios en pesos mexicanos.</p>
     </div>
   )
 }

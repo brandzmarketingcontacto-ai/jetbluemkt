@@ -320,7 +320,7 @@ export function GalleryEditor({
                     initial={{ opacity: 0, scale: 0.94 }}
                     animate={{ opacity: 1, scale: 1 }}
                     exit={{ opacity: 0, scale: 0.9 }}
-                    className="group relative aspect-square overflow-hidden rounded-2xl bg-fog"
+                    className="on-photo group relative aspect-square overflow-hidden rounded-2xl bg-fog"
                   >
                     {f.thumbUrl ? (
                       <img src={f.thumbUrl} alt={f.name} loading="lazy" className="size-full object-cover" />
@@ -395,6 +395,7 @@ export function GalleryEditor({
                 void saveMeta({ allowDownload: v })
               }}
             />
+            <SalesSettings gallery={gallery} favorites={favorites.size} onSave={patch} />
             <div className="mt-4 border-t border-line pt-4">
               <p className="flex items-center gap-2 text-sm font-medium">
                 {hasPin ? <Lock className="size-4" /> : <LockOpen className="size-4 text-muted" />}
@@ -464,6 +465,56 @@ export function GalleryEditor({
           </button>
         </aside>
       </div>
+    </div>
+  )
+}
+
+function SalesSettings({ gallery, favorites, onSave }: { gallery: GalleryMeta; favorites: number; onSave: (b: Record<string, unknown>) => Promise<void> }) {
+  const [lock, setLock] = useState(!!gallery.lockUntilPaid)
+  const [included, setIncluded] = useState(gallery.includedPhotos != null ? String(gallery.includedPhotos) : '')
+  const [price, setPrice] = useState(gallery.extraPrice ? String(gallery.extraPrice / 100) : '')
+  const [saved, setSaved] = useState(false)
+  const linked = !!gallery.bookingId
+  const extra = included !== '' ? Math.max(0, favorites - Number(included)) : 0
+  return (
+    <div className="mt-4 border-t border-line pt-4">
+      <p className="text-sm font-medium">Cobro</p>
+      <Toggle
+        label="Bloquear hasta que liquide"
+        hint={linked ? 'Marca de agua y sin descargas mientras haya saldo pendiente.' : 'Disponible en entregas creadas desde una reserva.'}
+        checked={lock && linked}
+        onChange={(v) => {
+          if (!linked) return
+          setLock(v)
+          void onSave({ lockUntilPaid: v })
+        }}
+      />
+      <div className="mt-4 grid grid-cols-2 gap-2">
+        <div>
+          <label className="label" htmlFor="g-included">Fotos incluidas</label>
+          <input id="g-included" className="input h-10 text-sm tabular-nums" inputMode="numeric" placeholder="Sin límite" value={included} onChange={(e) => setIncluded(e.target.value.replace(/\D/g, ''))} />
+        </div>
+        <div>
+          <label className="label" htmlFor="g-extra">Precio por extra</label>
+          <input id="g-extra" className="input h-10 text-sm tabular-nums" inputMode="decimal" placeholder="$0" value={price} onChange={(e) => setPrice(e.target.value.replace(/[^\d.]/g, ''))} />
+        </div>
+      </div>
+      <p className="mt-2 text-xs text-muted">
+        {included === ''
+          ? 'Si pones un número, el cliente elige sus favoritas y paga las que pasen del límite.'
+          : `El cliente lleva ${favorites} favoritas · ${extra} extra${gallery.extrasPaid ? ` · ${gallery.extrasPaid} ya pagadas` : ''}.`}
+      </p>
+      <button
+        type="button"
+        onClick={async () => {
+          await onSave({ includedPhotos: included === '' ? null : Number(included), extraPrice: Number(price) || 0 })
+          setSaved(true)
+          setTimeout(() => setSaved(false), 1500)
+        }}
+        className="btn-ghost btn-sm mt-2 h-8"
+      >
+        {saved ? <Check className="size-3.5" /> : null} {saved ? 'Guardado' : 'Guardar cobro de extras'}
+      </button>
     </div>
   )
 }

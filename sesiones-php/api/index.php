@@ -10,6 +10,7 @@ ini_set('display_errors', '0');
 require __DIR__ . '/lib/core.php';
 require __DIR__ . '/lib/storage.php';
 require __DIR__ . '/lib/data.php';
+require __DIR__ . '/lib/payments.php';
 
 set_exception_handler(function (Throwable $e) {
     error_log('[sesiones] ' . $e->getMessage() . ' @ ' . $e->getFile() . ':' . $e->getLine());
@@ -46,7 +47,7 @@ function is_super(?array $u): bool
 /** Plan efectivo: el super admin no tiene límites. */
 function plan_for(array $u): array
 {
-    if (is_super($u)) return ['id' => 'super', 'name' => 'Super admin', 'storageGb' => 1000000, 'until' => null, 'daysLeft' => null, 'expired' => false, 'trial' => false];
+    if (is_super($u)) return ['id' => 'super', 'name' => 'Super admin', 'storageGb' => 1000000, 'until' => null, 'daysLeft' => null, 'expired' => false, 'trial' => false, 'free' => false, 'maxGalleries' => null, 'endedFrom' => null];
     return plan_info($u);
 }
 
@@ -153,6 +154,8 @@ function clean_profile(array $in, array $user): array
         'instagram' => str_in($in, 'instagram', 60),
         'whatsapp' => str_in($in, 'whatsapp', 30),
         'contractTemplate' => mb_substr(trim((string)($in['contractTemplate'] ?? '')), 0, 20000),
+        'partners' => clean_partners($in['partners'] ?? ($user['partners'] ?? [])),
+        'planners' => clean_planners($in['planners'] ?? ($user['planners'] ?? [])),
         'links' => $links,
         'avatarKey' => $in['avatarKey'] ?? ($user['avatarKey'] ?? null),
         'coverKey' => $in['coverKey'] ?? ($user['coverKey'] ?? null),
@@ -171,6 +174,41 @@ function clean_profile(array $in, array $user): array
         ],
         'services' => $services,
     ]);
+}
+
+/** Wedding planners: nombre, código del link y % de comisión. */
+function clean_planners($list): array
+{
+    $out = [];
+    $codes = [];
+    foreach (array_slice((array)$list, 0, 30) as $p) {
+        $p = (array)$p;
+        $name = str_in($p, 'name', 60);
+        if ($name === '') continue;
+        $code = strtolower(preg_replace('/[^a-z0-9-]/i', '', (string)($p['code'] ?? ''))) ?: strtolower(preg_replace('/[^a-z0-9]+/i', '-', iconv('UTF-8', 'ASCII//TRANSLIT', $name)));
+        $code = trim(substr($code, 0, 30), '-') ?: rid(6);
+        while (isset($codes[$code])) $code .= rid(2);
+        $codes[$code] = true;
+        $out[] = ['name' => $name, 'code' => $code, 'percent' => max(0, min(50, round((float)($p['percent'] ?? 10), 2)))];
+    }
+    return $out;
+}
+
+/** Socios: nombre y porcentaje (la suma no puede pasar de 100). */
+function clean_partners($list): array
+{
+    $out = [];
+    $sum = 0;
+    foreach (array_slice((array)$list, 0, 6) as $p) {
+        $p = (array)$p;
+        $name = str_in($p, 'name', 60);
+        $pct = max(0, min(100, (float)($p['percent'] ?? 0)));
+        if ($name === '' || $pct <= 0) continue;
+        $sum += $pct;
+        $out[] = ['name' => $name, 'percent' => round($pct, 2)];
+    }
+    if ($sum > 100.001) fail('Los porcentajes de los socios suman más de 100%.');
+    return $out;
 }
 
 function gallery_owned(array $user, string $id): array
@@ -290,7 +328,13 @@ route('GET', '/handles', function () {
 route('GET', '/profiles/([a-z0-9-]+)', function ($handle) {
     $u = get_user_by_handle($handle);
     if (!$u) fail('Perfil no encontrado', 404);
-    json_out(['profile' => public_profile($u), 'images' => profile_images($u)]);
+    $planner = !empty($_GET['ref']) ? planner_by_code($u, (string)$_GET['ref']) : null;
+    $profile = visitor_profile($u);
+    if ($planner) {
+        foreach ($profile['services'] as &$s) foreach ($s['packages'] as &$p) $p['price'] = with_markup((int)$p['price'], $planner);
+        unset($s, $p);
+    }
+    json_out(['profile' => $profile, 'images' => profile_images($u), 'ref' => $planner ? $planner['code'] : null]);
 });
 
 route('GET', '/vcard/([a-z0-9-]+)', function ($handle) {
@@ -330,6 +374,9 @@ route('POST', '/bookings', function () {
     $found = find_package($u['services'], str_in($b, 'packageId', 60));
     if (!$found) fail('Paquete no encontrado.');
     [$service, $pkg] = $found;
+    $planner = !empty($b['ref']) ? planner_by_code($u, (string)$b['ref']) : null;
+    $basePrice = (int)$pkg['price'];
+    $pkg['price'] = with_markup($basePrice, $planner);
     $date = str_in($b, 'date', 10);
     $time = str_in($b, 'time', 5);
     $payMode = str_in($b, 'payMode', 10);
@@ -339,7 +386,7 @@ route('POST', '/bookings', function () {
         || mb_strlen($client['name']) < 2 || !filter_var($client['email'], FILTER_VALIDATE_EMAIL) || mb_strlen($client['phone']) < 6) {
         fail('Revisa los datos del formulario.');
     }
-    if (!in_array($payMode, enabled_pay_modes($u['settings']), true)) fail('Esa opción de pago no está disponible.');
+    if (!in_array($payMode, pay_modes_for($u), true)) fail('Esa opción de pago no está disponible.');
 
     $amountDue = amount_for($payMode, (int)$pkg['price'], (int)$u['settings']['depositPercent']);
     $withoutPayment = $payMode === 'later' || $amountDue === 0;
@@ -350,6 +397,10 @@ route('POST', '/bookings', function () {
         'currency' => $u['settings']['currency'], 'payMode' => $payMode, 'amountDue' => $amountDue, 'amountPaid' => 0,
         'status' => $withoutPayment ? 'confirmed' : 'pending', 'client' => $client,
     ];
+    if ($planner) {
+        $booking['planner'] = $planner['name'];
+        $booking['commission'] = (int)$pkg['price'] - $basePrice;
+    }
 
     // Candado por fotógrafo para que dos clientes no tomen el mismo horario.
     $lock = 'sesiones_' . $u['id'];
@@ -362,7 +413,15 @@ route('POST', '/bookings', function () {
     } finally {
         q('SELECT RELEASE_LOCK(?)', [$lock]);
     }
-    $url = $withoutPayment ? "/{$u['handle']}/confirmado?b={$booking['id']}" : "/pago-demo?b={$booking['id']}";
+    if ($withoutPayment) json_out(['id' => $booking['id'], 'url' => "/{$u['handle']}/confirmado?b={$booking['id']}"]);
+    $label = $payMode === 'deposit' ? "anticipo {$u['settings']['depositPercent']}%" : 'pago total';
+    try {
+        $url = create_checkout($u, $booking, $amountDue, "{$service['name']} · {$pkg['name']} ($label)", 'reserva',
+            "/{$u['handle']}/confirmado?b={$booking['id']}&session_id={SESSION}", "/{$u['handle']}?cancelado=1");
+    } catch (Throwable $e) {
+        error_log('[sesiones] checkout: ' . $e->getMessage());
+        fail('No se pudo iniciar el pago: ' . $e->getMessage(), 502);
+    }
     json_out(['id' => $booking['id'], 'url' => $url]);
 });
 
@@ -370,14 +429,52 @@ route('GET', '/bookings/([0-9a-z-]+)', function ($id) {
     $b = get_booking($id);
     if (!$b) fail('No encontrada', 404);
     $owner = get_user($b['userId']);
+    if ($owner && !empty($_GET['session_id'])) {
+        try {
+            [, $paid] = confirm_checkout($owner, (string)$_GET['session_id']);
+            if ($paid) $b = $paid;
+        } catch (Throwable $e) {
+            error_log('[sesiones] confirm: ' . $e->getMessage());
+        }
+    }
     $pub = $b;
-    unset($pub['client']['email'], $pub['client']['phone'], $pub['client']['notes'], $pub['paymentRef'], $pub['contract'], $pub['payments']);
+    $pub['amountPaid'] = booking_paid($b);
+    $pub['balance'] = max(0, (int)$b['price'] - $pub['amountPaid']);
+    $pub['canPayOnline'] = $owner ? can_charge($owner) : false;
+    unset($pub['client']['email'], $pub['client']['phone'], $pub['client']['notes'], $pub['paymentRef'], $pub['contract'], $pub['payments'], $pub['expenses'], $pub['commission'], $pub['planner']);
     json_out(['booking' => $pub, 'owner' => $owner ? ['handle' => $owner['handle'], 'displayName' => $owner['displayName'], 'timeZone' => $owner['settings']['timeZone']] + profile_images($owner) : null]);
 });
 
+/** Link de pago del saldo (público: lo recibe el cliente). */
+route('POST', '/bookings/([0-9a-z-]+)/pay', function ($id) {
+    $b = get_booking($id);
+    if (!$b || $b['status'] === 'cancelled') fail('Reserva no encontrada', 404);
+    $u = get_user($b['userId']);
+    $balance = max(0, (int)$b['price'] - booking_paid($b));
+    if ($balance <= 0) fail('Esta sesión ya está liquidada.');
+    $url = create_checkout($u, $b, $balance, "Saldo · {$b['serviceName']} {$b['packageName']}", 'saldo',
+        "/{$u['handle']}/confirmado?b={$b['id']}&session_id={SESSION}", "/{$u['handle']}/pagar?b={$b['id']}");
+    json_out(['url' => $url]);
+});
+
 route('POST', '/bookings/([0-9a-z-]+)/demo-pay', function ($id) {
+    if (!demo_payments()) fail('No disponible', 404);
     $b = get_booking($id);
     if (!$b) fail('Reserva no encontrada', 404);
+    $in = body();
+    if (!empty($in['kind']) && $in['kind'] !== 'reserva') {
+        $amount = max(0, (int)($in['amount'] ?? 0));
+        if ($in['kind'] === 'extras') {
+            $b = with_payments($b);
+            $b['price'] += $amount;
+            if (!empty($in['slug']) && ($g = get_gallery_by_slug((string)$in['slug']))) {
+                $g['extrasPaid'] = (int)($g['extrasPaid'] ?? 0) + max(0, (int)($in['count'] ?? 0));
+                save_gallery($g);
+            }
+        }
+        record_online_payment($b, $amount, 'demo_' . rid(8), $in['kind'] === 'extras' ? 'Fotos extra' : 'Pago de saldo en línea');
+        json_out(['ok' => true]);
+    }
     if ($b['status'] === 'pending') {
         $b = with_payments($b);
         $b['payments'][] = ['id' => 'p' . rid(8), 'amount' => (int)$b['amountDue'], 'date' => gmdate('Y-m-d'), 'method' => 'en línea', 'note' => 'Pago al reservar'];
@@ -400,13 +497,33 @@ route('GET', '/g/([0-9A-Za-z]{12})', function ($slug) {
     if (!empty($g['pinHash']) && !in_array($slug, $_SESSION['galleries'] ?? [], true)) {
         json_out(['locked' => true, 'title' => $g['title'], 'clientName' => $g['clientName']]);
     }
+    $booking = !empty($g['bookingId']) ? get_booking($g['bookingId']) : null;
+    if ($booking && !empty($_GET['session_id'])) {
+        try {
+            [$ok, $paid, $meta] = confirm_checkout($owner, (string)$_GET['session_id']);
+            if ($ok) {
+                $booking = $paid;
+                if (($meta['kind'] ?? '') === 'extras' && ($meta['gallerySlug'] ?? '') === $slug && !in_array($_GET['session_id'], $g['extrasRefs'] ?? [], true)) {
+                    $g['extrasPaid'] = (int)($g['extrasPaid'] ?? 0) + (int)($meta['extraCount'] ?? 0);
+                    $g['extrasRefs'] = array_merge($g['extrasRefs'] ?? [], [$_GET['session_id']]);
+                    save_gallery($g);
+                }
+            }
+        } catch (Throwable $e) {
+            error_log('[sesiones] confirm galería: ' . $e->getMessage());
+        }
+    }
+    $balance = $booking ? max(0, (int)$booking['price'] - booking_paid($booking)) : 0;
+    $locked = !empty($g['lockUntilPaid']) && $balance > 0;
+    if ($locked) $g['allowDownload'] = false;
     $files = array_map(fn($f) => [
         'id' => $f['id'], 'name' => $f['name'], 'type' => $f['type'], 'size' => $f['size'],
         'width' => $f['width'] ?? null, 'height' => $f['height'] ?? null, 'duration' => $f['duration'] ?? null,
         'thumb' => !empty($f['thumbKey']) ? download_url($f['thumbKey']) : ($f['type'] === 'image' ? download_url($f['key']) : null),
-        'src' => download_url($f['key']),
+        'src' => $locked ? (!empty($f['thumbKey']) ? download_url($f['thumbKey']) : null) : download_url($f['key']),
         'download' => !empty($g['allowDownload']) ? download_url($f['key'], $f['name']) : null,
     ], $g['files']);
+    if ($locked) $files = array_values(array_filter($files, fn($f) => $f['src'] !== null));
     json_out([
         'locked' => false,
         'title' => $g['title'], 'clientName' => $g['clientName'], 'message' => $g['message'] ?? '', 'date' => $g['createdAt'],
@@ -414,7 +531,37 @@ route('GET', '/g/([0-9A-Za-z]{12})', function ($slug) {
         'studioName' => $owner['displayName'], 'studioEmail' => $owner['contactEmail'], 'ownerHandle' => $owner['handle'],
         'studioAvatar' => profile_images($owner)['avatarUrl'], 'studioWhatsapp' => $owner['whatsapp'] ?? '',
         'favorites' => array_values($g['favorites'] ?? []),
+        'paywall' => $locked ? ['balance' => $balance, 'currency' => $booking['currency'], 'canPayOnline' => can_charge($owner)] : null,
+        'extras' => isset($g['includedPhotos']) && $g['includedPhotos'] !== null ? [
+            'included' => (int)$g['includedPhotos'], 'price' => (int)($g['extraPrice'] ?? 0), 'paidCount' => (int)($g['extrasPaid'] ?? 0),
+            'currency' => $booking['currency'] ?? $owner['settings']['currency'], 'canPayOnline' => $booking ? can_charge($owner) : false,
+        ] : null,
     ]);
+});
+
+/** El cliente paga su saldo o sus fotos extra desde la galería. */
+route('POST', '/g/([0-9A-Za-z]{12})/pay', function ($slug) {
+    $g = get_gallery_by_slug($slug);
+    if (!$g || empty($g['published'])) fail('No encontrada', 404);
+    $owner = get_user($g['userId']);
+    $b = !empty($g['bookingId']) ? get_booking($g['bookingId']) : null;
+    if (!$b) fail('Pide a tu fotógrafo el link de pago.');
+    $what = (string)(body()['what'] ?? '');
+    if ($what === 'balance') {
+        $balance = max(0, (int)$b['price'] - booking_paid($b));
+        if ($balance <= 0) fail('Ya está liquidado.');
+        $url = create_checkout($owner, $b, $balance, "Saldo · {$g['title']}", 'saldo', "/g/$slug?session_id={SESSION}", "/g/$slug");
+        json_out(['url' => $url]);
+    }
+    if ($what === 'extras') {
+        $count = max(0, count($g['favorites'] ?? []) - (int)($g['includedPhotos'] ?? 0) - (int)($g['extrasPaid'] ?? 0));
+        $amount = $count * (int)($g['extraPrice'] ?? 0);
+        if ($count <= 0 || $amount <= 0) fail('No hay fotos extra por pagar.');
+        $url = create_checkout($owner, $b, $amount, "$count fotos extra · {$g['title']}", 'extras', "/g/$slug?session_id={SESSION}", "/g/$slug",
+            ['gallerySlug' => $slug, 'extraCount' => (string)$count]);
+        json_out(['url' => $url, 'count' => $count, 'amount' => $amount]);
+    }
+    fail('Opción inválida');
 });
 
 /** El cliente marca o desmarca una foto como favorita (el fotógrafo la ve en su panel). */
@@ -465,6 +612,7 @@ route('GET', '/admin/bookings', function () {
         'galleryCount' => (int)$galleries['n'],
         'handle' => $u['handle'], 'currency' => $u['settings']['currency'],
         'timeZone' => $u['settings']['timeZone'], 'depositPercent' => (int)$u['settings']['depositPercent'],
+        'canPayOnline' => can_charge($u),
     ]);
 });
 
@@ -525,6 +673,31 @@ route('DELETE', '/admin/bookings/([0-9a-z-]+)/payments', function ($id) {
     $b['amountPaid'] = booking_paid($b);
     save_booking($b);
     json_out(['booking' => $b]);
+});
+
+/* Gastos por evento (para ganancia real) */
+route('POST', '/admin/bookings/([0-9a-z-]+)/expenses', function ($id) {
+    $u = require_user();
+    $b = get_booking($id);
+    if (!$b || $b['userId'] !== $u['id']) fail('No encontrada', 404);
+    $in = body();
+    $concept = str_in($in, 'concept', 80);
+    $amount = (int)round(((float)($in['amount'] ?? 0)) * 100);
+    if ($concept === '' || $amount <= 0) fail('Escribe el concepto y un monto mayor a cero.');
+    $b['expenses'] = $b['expenses'] ?? [];
+    $b['expenses'][] = ['id' => 'e' . rid(8), 'concept' => $concept, 'amount' => $amount, 'date' => $b['date']];
+    save_booking($b);
+    json_out(['booking' => with_payments($b)]);
+});
+
+route('DELETE', '/admin/bookings/([0-9a-z-]+)/expenses', function ($id) {
+    $u = require_user();
+    $b = get_booking($id);
+    if (!$b || $b['userId'] !== $u['id']) fail('No encontrada', 404);
+    $eid = (string)($_GET['eid'] ?? '');
+    $b['expenses'] = array_values(array_filter($b['expenses'] ?? [], fn($e) => $e['id'] !== $eid));
+    save_booking($b);
+    json_out(['booking' => with_payments($b)]);
 });
 
 /* Contratos con firma */
@@ -621,6 +794,11 @@ route('POST', '/admin/galleries', function () {
     $title = str_in($b, 'title', 120);
     $clientName = str_in($b, 'clientName', 120);
     if ($title === '' || $clientName === '') fail('Escribe el título y el cliente.');
+    $plan = plan_for($u);
+    if ($plan['maxGalleries'] !== null) {
+        $active = (int)q('SELECT COUNT(*) AS n FROM galleries WHERE user_id = ?', [$u['id']])->fetch()['n'];
+        if ($active >= $plan['maxGalleries']) fail("Tu plan {$plan['name']} incluye {$plan['maxGalleries']} galería. Borra la anterior o cambia de plan para crear más.", 402);
+    }
     $booking = !empty($b['bookingId']) ? get_booking((string)$b['bookingId']) : null;
     if ($booking && $booking['userId'] !== $u['id']) $booking = null;
     if ($booking && !empty($booking['galleryId'])) json_out(['id' => $booking['galleryId']]);
@@ -666,7 +844,9 @@ route('PATCH', '/admin/galleries/(g[0-9a-z]{10})', function ($id) {
         if ($e !== '' && !filter_var($e, FILTER_VALIDATE_EMAIL)) fail('Correo inválido.');
         $g['clientEmail'] = $e ?: null;
     }
-    foreach (['published', 'allowDownload'] as $k) if (array_key_exists($k, $in)) $g[$k] = (bool)$in[$k];
+    foreach (['published', 'allowDownload', 'lockUntilPaid'] as $k) if (array_key_exists($k, $in)) $g[$k] = (bool)$in[$k];
+    if (array_key_exists('includedPhotos', $in)) $g['includedPhotos'] = $in['includedPhotos'] === null || $in['includedPhotos'] === '' ? null : max(0, (int)$in['includedPhotos']);
+    if (array_key_exists('extraPrice', $in)) $g['extraPrice'] = max(0, (int)round(((float)$in['extraPrice']) * 100));
     if (array_key_exists('coverId', $in)) $g['coverId'] = (string)$in['coverId'];
     if (array_key_exists('pin', $in)) {
         if ($in['pin'] === null) unset($g['pinHash']);
@@ -694,10 +874,9 @@ route('POST', '/admin/galleries/(g[0-9a-z]{10})/upload', function ($id) {
     $name = str_in($b, 'name', 255);
     if ($name === '') fail('Archivo inválido');
     $plan = plan_for($u);
-    if ($plan['expired']) fail($plan['trial'] ? 'Tu prueba gratis terminó. Activa un plan para seguir subiendo archivos.' : 'Tu plan venció. Renuévalo para seguir subiendo archivos.', 402);
     $quota = $plan['storageGb'] * 1024 ** 3;
     if (storage_used($u['id']) + max(0, (int)($b['size'] ?? 0)) > $quota) {
-        fail("Llegaste al límite de {$plan['storageGb']} GB de tu plan. Borra archivos o cambia de plan.", 413);
+        fail("Llegaste al límite de {$plan['storageGb']} GB de tu plan {$plan['name']}. Borra archivos o cambia de plan.", 413);
     }
     $fileId = rid();
     $safe = substr(preg_replace('/-+/', '-', preg_replace('/[^\w.-]+/', '-', $name)), -80);
@@ -761,6 +940,32 @@ route('DELETE', '/admin/galleries/(g[0-9a-z]{10})/files', function ($id) {
     }
     save_gallery($g);
     json_out(['ok' => true]);
+});
+
+route('GET', '/admin/payments', function () {
+    $u = require_user();
+    json_out(['connected' => !empty($u['stripe']['secret']), 'hint' => $u['stripe']['hint'] ?? null, 'mode' => $u['stripe']['mode'] ?? null, 'demo' => demo_payments()]);
+});
+
+route('PUT', '/admin/payments', function () {
+    $u = require_user();
+    $secret = trim((string)(body()['secret'] ?? ''));
+    if (!preg_match('/^(sk|rk)_(live|test)_[A-Za-z0-9]{10,}$/', $secret)) fail('Pega tu clave secreta de Stripe (empieza con sk_live_ o rk_live_).');
+    try {
+        stripe_api($secret, 'GET', 'checkout/sessions', ['limit' => 1]);
+    } catch (Throwable $e) {
+        fail('Stripe rechazó la clave: ' . $e->getMessage());
+    }
+    $u['stripe'] = ['secret' => encrypt_secret($secret), 'hint' => substr($secret, 0, 8) . '…' . substr($secret, -4), 'mode' => str_contains($secret, '_live_') ? 'live' : 'test', 'connectedAt' => now_iso()];
+    save_user($u);
+    json_out(['connected' => true, 'hint' => $u['stripe']['hint'], 'mode' => $u['stripe']['mode']]);
+});
+
+route('DELETE', '/admin/payments', function () {
+    $u = require_user();
+    unset($u['stripe']);
+    save_user($u);
+    json_out(['connected' => false]);
 });
 
 route('GET', '/admin/profile', function () {

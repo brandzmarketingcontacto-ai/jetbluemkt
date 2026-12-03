@@ -4,11 +4,13 @@ import { usePathname } from 'next/navigation'
 import { motion } from 'motion/react'
 import { ArrowUpRight, LogOut } from 'lucide-react'
 import { initials } from '@/lib/model'
+import { ThemeToggle } from '@/components/ThemeToggle'
 import { hardNavigate } from '@/lib/nav'
 
 const tabs = [
   { href: '/admin', label: 'Agenda' },
   { href: '/admin/entregas', label: 'Entregas' },
+  { href: '/admin/finanzas', label: 'Finanzas' },
   { href: '/admin/perfil', label: 'Perfil' },
 ]
 
@@ -37,6 +39,7 @@ export function AdminNav({ handle, displayName, isSuper }: { handle: string; dis
           <span className="grid size-5 place-items-center rounded-md bg-ink text-[9px] font-bold text-paper">{initials(displayName)}</span>
           /{handle} <ArrowUpRight className="size-3.5" />
         </a>
+        <ThemeToggle />
         <button
           onClick={async () => {
             await fetch('/api/auth/logout', { method: 'POST' })

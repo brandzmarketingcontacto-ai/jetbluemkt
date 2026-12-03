@@ -1,4 +1,5 @@
-import { useParams } from 'react-router'
+import { useEffect } from 'react'
+import { useNavigate, useParams, useSearchParams } from 'react-router'
 import { Loading, NotFound } from '@/components/Status'
 import { useApi, useTitle } from '@/lib/api'
 import { ClientGallery, type GalleryFile } from '@/views/ClientGallery'
@@ -21,11 +22,19 @@ type Data =
       studioWhatsapp: string
       ownerHandle: string
       favorites: string[]
+      paywall: { balance: number; currency: string; canPayOnline: boolean } | null
+      extras: { included: number; price: number; paidCount: number; currency: string; canPayOnline: boolean } | null
     }
 
 export function ClientGalleryPage() {
   const { slug = '' } = useParams()
-  const { data, error, loading } = useApi<Data>(`/api/g/${encodeURIComponent(slug)}`)
+  const [sp] = useSearchParams()
+  const navigate = useNavigate()
+  const sessionId = sp.get('session_id')
+  const { data, error, loading } = useApi<Data>(`/api/g/${encodeURIComponent(slug)}${sessionId ? `?session_id=${encodeURIComponent(sessionId)}` : ''}`)
+  useEffect(() => {
+    if (data && sessionId) navigate(`/g/${slug}`, { replace: true })
+  }, [data, sessionId, slug, navigate])
   useTitle(data ? `${data.title} — ${data.clientName}` : undefined)
   if (loading && !data) return <Loading />
   if (error || !data) return <NotFound />
@@ -46,6 +55,8 @@ export function ClientGalleryPage() {
       studioName={data.studioName}
       studioEmail={data.studioEmail}
       ownerHandle={data.ownerHandle}
+      paywall={data.paywall}
+      extras={data.extras}
     />
   )
 }
