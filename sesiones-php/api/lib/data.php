@@ -53,6 +53,57 @@ const DEFAULT_CONTRACT = "CONTRATO DE PRESTACIÓN DE SERVICIOS FOTOGRÁFICOS\n\n
     . "6. Cancelación. Si el estudio no puede asistir por causa de fuerza mayor, devolverá el 100% de lo pagado o reprogramará la sesión.\n\n"
     . "Al firmar, ambas partes aceptan estos términos.";
 
+/* ───────────── Planes ─────────────
+ * Precios en pesos (MXN, sin centavos). Se pueden cambiar en config.php → 'plans'.
+ */
+function default_plans(): array
+{
+    return [
+        ['id' => 'trial', 'name' => 'Prueba gratis', 'monthly' => 0, 'yearly' => 0, 'storageGb' => 20, 'days' => 14, 'public' => false,
+            'features' => ['14 días con todas las funciones', 'Sin tarjeta']],
+        ['id' => 'fundador', 'name' => 'Fundador', 'monthly' => 89, 'yearly' => 890, 'storageGb' => 100, 'badge' => 'Primeros 50 estudios', 'highlight' => true,
+            'features' => ['Galerías con 100 GB', 'Tu página de reservas y tarjeta digital', 'Contratos con firma desde el celular', 'Abonos y quién te debe', 'Recordatorios por WhatsApp', 'Precio congelado para siempre']],
+        ['id' => 'pro', 'name' => 'Pro', 'monthly' => 169, 'yearly' => 1690, 'storageGb' => 200,
+            'features' => ['Galerías con 200 GB', 'Todo lo del plan Fundador', 'Eventos y clientes ilimitados', 'Soporte por WhatsApp']],
+        ['id' => 'estudio', 'name' => 'Estudio', 'monthly' => 349, 'yearly' => 3490, 'storageGb' => 1000,
+            'features' => ['Galerías con 1 TB', 'Todo lo del plan Pro', 'Ideal para bodas y video', 'Soporte prioritario']],
+    ];
+}
+
+function plans(): array
+{
+    $custom = config()['plans'] ?? null;
+    return is_array($custom) && $custom ? $custom : default_plans();
+}
+
+function plan_by_id(string $id): array
+{
+    foreach (plans() as $p) if ($p['id'] === $id) return $p;
+    return plans()[0];
+}
+
+/** Plan vigente, días restantes y si ya venció. */
+function plan_info(array $u): array
+{
+    $plan = $u['plan'] ?? ['id' => 'trial', 'until' => gmdate('Y-m-d', strtotime($u['createdAt'] ?? 'now') + 14 * 86400)];
+    $p = plan_by_id((string)$plan['id']);
+    $until = $plan['until'] ?? null;
+    $daysLeft = $until ? (int)ceil((strtotime("$until 23:59:59 UTC") - time()) / 86400) : null;
+    return [
+        'id' => $p['id'], 'name' => $p['name'], 'storageGb' => (int)$p['storageGb'], 'until' => $until,
+        'daysLeft' => $daysLeft, 'expired' => $daysLeft !== null && $daysLeft < 0, 'trial' => $p['id'] === 'trial',
+    ];
+}
+
+function storage_used(string $userId): int
+{
+    $total = 0;
+    foreach (q('SELECT data FROM galleries WHERE user_id = ?', [$userId])->fetchAll() as $r) {
+        foreach (dec($r['data'])['files'] ?? [] as $f) $total += (int)($f['size'] ?? 0);
+    }
+    return $total;
+}
+
 /* ───────────── Usuarios ───────────── */
 
 function build_user(string $name, string $kind, string $handle, string $email, string $password): array
@@ -71,6 +122,7 @@ function build_user(string $name, string $kind, string $handle, string $email, s
         'email' => $email,
         'passwordHash' => password_hash($password, PASSWORD_DEFAULT),
         'createdAt' => now_iso(),
+        'plan' => ['id' => 'trial', 'until' => gmdate('Y-m-d', time() + 14 * 86400)],
     ];
 }
 

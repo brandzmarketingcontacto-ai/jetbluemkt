@@ -116,9 +116,9 @@ export function GalleryEditor({
         const res = await fetch(`/api/admin/galleries/${gallery.id}/upload`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ name: file.name, mime, withThumb: !!info.thumb }),
+          body: JSON.stringify({ name: file.name, mime, size: file.size, withThumb: !!info.thumb }),
         })
-        if (!res.ok) throw new Error('No se pudo firmar la subida')
+        if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error ?? 'No se pudo preparar la subida')
         const signed: { fileId: string; key: string; uploadUrl: string; thumbKey?: string; thumbUploadUrl?: string } = await res.json()
 
         if (info.thumb && signed.thumbUploadUrl) await putWithProgress(signed.thumbUploadUrl, info.thumb, 'image/webp')

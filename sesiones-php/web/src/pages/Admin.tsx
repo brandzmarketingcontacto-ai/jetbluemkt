@@ -17,10 +17,11 @@ import { ProfileEditor } from '@/views/ProfileEditor'
 import { SuperPanel, type UserRow } from '@/views/SuperPanel'
 
 type Me = PublicProfile & { email: string; isSuper: boolean }
+type PlanInfo = { id: string; name: string; storageGb: number; until: string | null; daysLeft: number | null; expired: boolean; trial: boolean }
 type Images = { avatarUrl: string | null; coverUrl: string | null }
 
 export function AdminLayout() {
-  const { data, loading } = useApi<{ user: Me | null }>('/api/me')
+  const { data, loading } = useApi<{ user: Me | null; plan?: PlanInfo; usage?: { bytes: number } }>('/api/me')
   if (loading && !data) return <Loading />
   if (!data?.user) return <Navigate to="/entrar" replace />
   const user = data.user
@@ -32,6 +33,7 @@ export function AdminLayout() {
           <AdminNav handle={user.handle} displayName={user.displayName} isSuper={user.isSuper} />
         </div>
       </header>
+      {data.plan && data.plan.id !== 'super' && <PlanBar plan={data.plan} bytes={data.usage?.bytes ?? 0} />}
       <main className="mx-auto max-w-6xl px-5 py-8">
         <Outlet context={user} />
       </main>
@@ -40,6 +42,40 @@ export function AdminLayout() {
 }
 
 const useMe = () => useOutletContext<Me>()
+
+function PlanBar({ plan, bytes }: { plan: PlanInfo; bytes: number }) {
+  const quota = plan.storageGb * 1024 ** 3
+  const pct = Math.min(100, (bytes / quota) * 100)
+  const gb = (n: number) => (n / 1024 ** 3 < 1 ? `${Math.round(n / 1024 ** 2)} MB` : `${(n / 1024 ** 3).toFixed(1)} GB`)
+  const warn = plan.expired || pct > 90 || (plan.daysLeft !== null && plan.daysLeft <= 3)
+  return (
+    <div className={`border-b ${warn ? 'border-warn/30 bg-warn/5' : 'border-line bg-paper'}`}>
+      <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-x-6 gap-y-2 px-5 py-2.5 text-xs">
+        <p className="flex items-center gap-2">
+          <span className={`rounded-full px-2 py-0.5 font-medium ${plan.trial ? 'bg-ink text-paper' : 'bg-mist text-ink'}`}>{plan.name}</span>
+          <span className={plan.expired ? 'font-medium text-bad' : 'text-muted'}>
+            {plan.expired
+              ? plan.trial
+                ? 'Tu prueba gratis terminó. Escríbenos para activar tu plan.'
+                : 'Tu plan venció. Renuévalo para seguir subiendo archivos.'
+              : plan.daysLeft !== null
+                ? `${plan.trial ? 'Te quedan' : 'Vigente por'} ${plan.daysLeft} ${plan.daysLeft === 1 ? 'día' : 'días'}`
+                : 'Plan activo'}
+          </span>
+        </p>
+        <div className="flex items-center gap-3">
+          <span className="text-muted tabular-nums">
+            {gb(bytes)} de {plan.storageGb >= 1000 ? `${plan.storageGb / 1000} TB` : `${plan.storageGb} GB`}
+          </span>
+          <span className="h-1.5 w-28 overflow-hidden rounded-full bg-fog">
+            <span className={`block h-full rounded-full ${pct > 90 ? 'bg-bad' : 'bg-ink'}`} style={{ width: `${Math.max(2, pct)}%` }} />
+          </span>
+          <a href="/#precios" target="_blank" rel="noreferrer" className="font-medium underline-offset-2 hover:underline">Planes</a>
+        </div>
+      </div>
+    </div>
+  )
+}
 
 export function AdminHome() {
   useTitle('Agenda')
@@ -143,9 +179,9 @@ export function Perfil() {
 export function Super() {
   useTitle('Super admin')
   const me = useMe()
-  const { data, error } = useApi<{ users: UserRow[] }>(me.isSuper ? '/api/super/users' : null)
+  const { data, error } = useApi<{ users: UserRow[]; plans: { id: string; name: string; storageGb: number }[] }>(me.isSuper ? '/api/super/users' : null)
   if (!me.isSuper) return <Navigate to="/admin" replace />
   if (error) return <ErrorBox message={error.message} />
   if (!data) return <Loading />
-  return <SuperPanel initial={data.users} />
+  return <SuperPanel initial={data.users} plans={data.plans} />
 }

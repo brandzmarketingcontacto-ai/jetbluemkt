@@ -27,6 +27,13 @@ return [
         'secret' => '',
     ],
 
+    // Planes (opcional). Si no lo pones, se usan los planes por defecto de api/lib/data.php.
+    // Precios en pesos, storageGb = espacio para galerías. Ejemplo:
+    // 'plans' => [
+    //     ['id' => 'trial', 'name' => 'Prueba gratis', 'monthly' => 0, 'yearly' => 0, 'storageGb' => 20, 'public' => false, 'features' => ['14 días gratis']],
+    //     ['id' => 'fundador', 'name' => 'Fundador', 'monthly' => 89, 'yearly' => 890, 'storageGb' => 100, 'highlight' => true, 'badge' => 'Primeros 50', 'features' => ['Galerías con 100 GB']],
+    // ],
+
     // Super admin: entra en /entrar con este usuario (o el correo) y contraseña.
     'superadmin' => [
         'user' => 'admin',

@@ -193,10 +193,29 @@ type Handler = (m: RegExpMatchArray, body: Json, q: URLSearchParams) => unknown
 const routes: [string, RegExp, Handler][] = []
 const route = (method: string, re: string, h: Handler) => routes.push([method, new RegExp(`^${re}$`), h])
 
+const PLANS = [
+  { id: 'trial', name: 'Prueba gratis', monthly: 0, yearly: 0, storageGb: 20, public: false, features: ['14 días con todas las funciones', 'Sin tarjeta'] },
+  { id: 'fundador', name: 'Fundador', monthly: 89, yearly: 890, storageGb: 100, badge: 'Primeros 50 estudios', highlight: true, features: ['Galerías con 100 GB', 'Tu página de reservas y tarjeta digital', 'Contratos con firma desde el celular', 'Abonos y quién te debe', 'Recordatorios por WhatsApp', 'Precio congelado para siempre'] },
+  { id: 'pro', name: 'Pro', monthly: 169, yearly: 1690, storageGb: 200, features: ['Galerías con 200 GB', 'Todo lo del plan Fundador', 'Eventos y clientes ilimitados', 'Soporte por WhatsApp'] },
+  { id: 'estudio', name: 'Estudio', monthly: 349, yearly: 3490, storageGb: 1000, features: ['Galerías con 1 TB', 'Todo lo del plan Pro', 'Ideal para bodas y video', 'Soporte prioritario'] },
+]
+const userPlans = new Map<string, { id: string; until: string | null }>([
+  ['u0000000001', { id: 'fundador', until: addDays(today, 320) }],
+  ['u0000000002', { id: 'trial', until: addDays(today, 9) }],
+])
+function planInfo(userId: string) {
+  const up = userPlans.get(userId) ?? { id: 'trial', until: addDays(today, 14) }
+  const p = PLANS.find((x) => x.id === up.id) ?? PLANS[0]
+  const daysLeft = up.until ? Math.ceil((new Date(`${up.until}T23:59:59Z`).getTime() - Date.now()) / 864e5) : null
+  return { id: p.id, name: p.name, storageGb: p.storageGb, until: up.until, daysLeft, expired: daysLeft !== null && daysLeft < 0, trial: p.id === 'trial' }
+}
+const usage = (userId: string) => galleries.filter((g) => g.userId === userId).reduce((s, g) => s + g.files.reduce((t, f) => t + f.size, 0), 0)
+
+route('GET', '/plans', () => ({ plans: PLANS.filter((p) => p.public !== false), currency: 'MXN' }))
 route('GET', '/health', () => ({ ok: true, database: { kind: 'demo' }, storage: { kind: 'demo' } }))
 route('GET', '/me', () => {
   const u = me()
-  return u ? { user: { ...pub(u), email: u.email, isSuper: !!u.isSuper }, images: images(u) } : { user: null }
+  return u ? { user: { ...pub(u), email: u.email, isSuper: !!u.isSuper }, images: images(u), plan: planInfo(u.id), usage: { bytes: usage(u.id) } } : { user: null }
 })
 route('POST', '/auth/login', (_m, b) => {
   const id = String(b.email ?? '').toLowerCase()
@@ -529,7 +548,10 @@ route('GET', '/super/users', () => {
       isSuper: !!u.isSuper,
       bookings: bookings.filter((b) => b.userId === u.id).length,
       galleries: galleries.filter((g) => g.userId === u.id).length,
+      plan: planInfo(u.id),
+      usageBytes: usage(u.id),
     })),
+    plans: PLANS,
   }
 })
 route('POST', '/super/users', (_m, b) => {
@@ -543,8 +565,9 @@ route('POST', '/super/users', (_m, b) => {
 route('PATCH', '/super/users/(u[0-9a-z]+)', (m, b) => {
   needSuper()
   const u = users.find((x) => x.id === m[1]) ?? fail('No encontrado', 404)
-  u.suspended = !!b.suspended
-  return { ok: true }
+  if ('suspended' in b) u.suspended = !!b.suspended
+  if (b.plan) userPlans.set(u.id, { id: String(b.plan), until: (b.until as string) || null })
+  return { ok: true, plan: planInfo(u.id) }
 })
 route('POST', '/super/users/(u[0-9a-z]+)/password', () => {
   needSuper()

@@ -16,6 +16,7 @@ import {
 } from 'lucide-react'
 import { ClaimHandle } from '@/components/ClaimHandle'
 import { HeroVisual } from '@/components/HeroVisual'
+import { PricingPlans } from '@/components/PricingPlans'
 import { Logo } from '@/components/Logo'
 import { Reveal } from '@/components/Reveal'
 import { SiteHeader } from '@/components/SiteHeader'
@@ -45,6 +46,7 @@ const faqs = [
   ['¿Puedo usar el nombre de mi marca?', 'Sí. Al crear tu cuenta eliges si tu perfil es personal o de marca, y tu link puede ser cualquiera disponible. Lo puedes cambiar cuando quieras.'],
   ['¿Tengo que cobrar en línea?', 'No. Puedes ofrecer anticipo, pago total, agendar sin pago, o cualquier combinación. Tu cliente elige entre las opciones que actives.'],
   ['¿Dónde se guardan mis archivos?', 'En almacenamiento en la nube compatible con S3. Tus clientes los ven y descargan desde su galería privada.'],
+  ['¿Cuánto espacio tengo para galerías?', 'Depende de tu plan: 100 GB en Fundador, 200 GB en Pro y 1 TB en Estudio. En tu panel ves cuánto llevas usado.'],
   ['¿Mis clientes necesitan cuenta?', 'No. Reservan con nombre, correo y teléfono, y abren su galería con el link que les envías.'],
 ]
 
@@ -76,7 +78,7 @@ export function Home() {
               <Reveal delay={0.15}>
                 <div className="mt-9">
                   <ClaimHandle />
-                  <p className="mt-3 pl-5 text-xs text-muted">Gratis para empezar · sin tarjeta</p>
+                  <p className="mt-3 pl-5 text-xs text-muted">14 días gratis · sin tarjeta</p>
                 </div>
               </Reveal>
             </div>
@@ -194,6 +196,22 @@ export function Home() {
                 ))}
               </div>
             </div>
+          </div>
+        </section>
+
+        {/* Precios */}
+        <section id="precios" className="scroll-mt-24 border-y border-line bg-mist/60 py-24">
+          <div className="mx-auto max-w-6xl px-5">
+            <Reveal className="mb-10 flex flex-col justify-between gap-6 md:flex-row md:items-end">
+              <div>
+                <p className="eyebrow">Precios</p>
+                <h2 className="mt-3 max-w-lg text-4xl font-semibold tracking-tight sm:text-5xl">Un precio claro. Todo incluido.</h2>
+              </div>
+              <p className="max-w-sm text-muted">Agenda, cobros, contratos y galerías en un solo lugar. Cambia o cancela cuando quieras.</p>
+            </Reveal>
+            <Reveal delay={0.05}>
+              <PricingPlans />
+            </Reveal>
           </div>
         </section>
 

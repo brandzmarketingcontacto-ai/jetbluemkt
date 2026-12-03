@@ -43,6 +43,13 @@ function is_super(?array $u): bool
     return $u && !empty(sa()['password']) && strtolower($u['email']) === strtolower(sa()['email'] ?? '');
 }
 
+/** Plan efectivo: el super admin no tiene límites. */
+function plan_for(array $u): array
+{
+    if (is_super($u)) return ['id' => 'super', 'name' => 'Super admin', 'storageGb' => 1000000, 'until' => null, 'daysLeft' => null, 'expired' => false, 'trial' => false];
+    return plan_info($u);
+}
+
 function require_super(): array
 {
     $u = current_user();
@@ -198,6 +205,8 @@ route('GET', '/health', function () {
     json_out($out, $out['ok'] ? 200 : 500);
 });
 
+route('GET', '/plans', fn() => json_out(['plans' => array_values(array_filter(plans(), fn($p) => ($p['public'] ?? true) !== false)), 'currency' => 'MXN']));
+
 route('GET', '/local-storage', fn() => handle_local_storage());
 route('PUT', '/local-storage', fn() => handle_local_storage());
 
@@ -206,7 +215,12 @@ route('PUT', '/local-storage', fn() => handle_local_storage());
 route('GET', '/me', function () {
     $u = current_user();
     if (!$u) json_out(['user' => null]);
-    json_out(['user' => public_profile($u) + ['email' => $u['email'], 'isSuper' => is_super($u)], 'images' => profile_images($u)]);
+    json_out([
+        'user' => public_profile($u) + ['email' => $u['email'], 'isSuper' => is_super($u)],
+        'images' => profile_images($u),
+        'plan' => plan_for($u),
+        'usage' => ['bytes' => storage_used($u['id'])],
+    ]);
 });
 
 route('POST', '/auth/signup', function () {
@@ -679,6 +693,12 @@ route('POST', '/admin/galleries/(g[0-9a-z]{10})/upload', function ($id) {
     $b = body();
     $name = str_in($b, 'name', 255);
     if ($name === '') fail('Archivo inválido');
+    $plan = plan_for($u);
+    if ($plan['expired']) fail($plan['trial'] ? 'Tu prueba gratis terminó. Activa un plan para seguir subiendo archivos.' : 'Tu plan venció. Renuévalo para seguir subiendo archivos.', 402);
+    $quota = $plan['storageGb'] * 1024 ** 3;
+    if (storage_used($u['id']) + max(0, (int)($b['size'] ?? 0)) > $quota) {
+        fail("Llegaste al límite de {$plan['storageGb']} GB de tu plan. Borra archivos o cambia de plan.", 413);
+    }
     $fileId = rid();
     $safe = substr(preg_replace('/-+/', '-', preg_replace('/[^\w.-]+/', '-', $name)), -80);
     $key = gallery_prefix($g) . "$fileId-$safe";
@@ -779,9 +799,10 @@ route('GET', '/super/users', function () {
             'id' => $u['id'], 'handle' => $u['handle'], 'displayName' => $u['displayName'], 'kind' => $u['kind'],
             'email' => $u['email'], 'createdAt' => $u['createdAt'], 'suspended' => !empty($u['suspended']),
             'isSuper' => is_super($u), 'bookings' => $counts['bookings'][$u['id']] ?? 0, 'galleries' => $counts['galleries'][$u['id']] ?? 0,
+            'plan' => plan_for($u), 'usageBytes' => storage_used($u['id']),
         ];
     }
-    json_out(['users' => $rows]);
+    json_out(['users' => $rows, 'plans' => plans()]);
 });
 
 route('POST', '/super/users', function () {
@@ -809,10 +830,19 @@ route('PATCH', '/super/users/(u[0-9a-z]{10})', function ($id) {
     require_super();
     $u = get_user($id);
     if (!$u) fail('No encontrado', 404);
-    if (is_super($u)) fail('No puedes desactivar al super admin.');
-    $u['suspended'] = !empty(body()['suspended']);
+    $in = body();
+    if (array_key_exists('suspended', $in)) {
+        if (is_super($u)) fail('No puedes desactivar al super admin.');
+        $u['suspended'] = !empty($in['suspended']);
+    }
+    if (isset($in['plan'])) {
+        $pid = (string)$in['plan'];
+        if (!in_array($pid, array_column(plans(), 'id'), true)) fail('Plan inválido');
+        $until = preg_match('/^\d{4}-\d{2}-\d{2}$/', (string)($in['until'] ?? '')) ? $in['until'] : null;
+        $u['plan'] = ['id' => $pid, 'until' => $until];
+    }
     save_user($u);
-    json_out(['ok' => true]);
+    json_out(['ok' => true, 'plan' => plan_for($u)]);
 });
 
 route('POST', '/super/users/(u[0-9a-z]{10})/password', function ($id) {

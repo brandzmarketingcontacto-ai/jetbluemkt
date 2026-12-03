@@ -10,6 +10,7 @@ export function SiteHeader() {
           <a href="#como-funciona" className="transition hover:text-ink">Cómo funciona</a>
           <a href="#pagos" className="transition hover:text-ink">Pagos</a>
           <a href="#entregas" className="transition hover:text-ink">Entregas</a>
+          <a href="#precios" className="transition hover:text-ink">Precios</a>
         </nav>
         <div className="flex items-center gap-1">
           <Link href="/entrar" className="btn btn-sm hidden text-muted hover:text-ink sm:inline-flex">

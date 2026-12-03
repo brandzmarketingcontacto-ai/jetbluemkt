@@ -17,16 +17,22 @@ export type UserRow = {
   isSuper: boolean
   bookings: number
   galleries: number
+  plan?: { id: string; name: string; storageGb: number; until: string | null; daysLeft: number | null; expired: boolean; trial: boolean }
+  usageBytes?: number
 }
+
+type PlanOption = { id: string; name: string; storageGb: number }
+const gbText = (n: number) => (n / 1024 ** 3 < 1 ? `${Math.round(n / 1024 ** 2)} MB` : `${(n / 1024 ** 3).toFixed(1)} GB`)
 
 type Credentials = { name: string; login: string; password: string; link: string }
 
-export function SuperPanel({ initial }: { initial: UserRow[] }) {
+export function SuperPanel({ initial, plans = [] }: { initial: UserRow[]; plans?: PlanOption[] }) {
   const [users, setUsers] = useState(initial)
   const [query, setQuery] = useState('')
   const [creating, setCreating] = useState(false)
   const [busy, setBusy] = useState<string | null>(null)
   const [creds, setCreds] = useState<Credentials | null>(null)
+  const [planFor, setPlanFor] = useState<UserRow | null>(null)
   const [error, setError] = useState<string | null>(null)
 
   const stats = useMemo(
@@ -121,6 +127,16 @@ export function SuperPanel({ initial }: { initial: UserRow[] }) {
                 </p>
               </div>
             </div>
+            {u.plan && !u.isSuper && (
+              <button onClick={() => setPlanFor(u)} className="flex shrink-0 flex-col items-start rounded-2xl border border-line px-3 py-1.5 text-left transition hover:border-ink md:w-44" title="Cambiar plan">
+                <span className="flex items-center gap-1.5 text-xs font-medium">
+                  {u.plan.name}
+                  {u.plan.expired && <span className="text-bad">· vencido</span>}
+                  {!u.plan.expired && u.plan.daysLeft !== null && <span className="text-muted">· {u.plan.daysLeft} d</span>}
+                </span>
+                <span className="text-[11px] text-muted tabular-nums">{gbText(u.usageBytes ?? 0)} de {u.plan.storageGb} GB</span>
+              </button>
+            )}
             <div className="flex items-center gap-5 text-sm md:w-64 md:justify-end">
               <span><span className="font-semibold tabular-nums">{u.bookings}</span> <span className="text-muted">reservas</span></span>
               <span><span className="font-semibold tabular-nums">{u.galleries}</span> <span className="text-muted">entregas</span></span>
@@ -163,6 +179,17 @@ export function SuperPanel({ initial }: { initial: UserRow[] }) {
           />
         )}
         {creds && <CredentialsModal creds={creds} onClose={() => setCreds(null)} />}
+        {planFor && (
+          <PlanModal
+            user={planFor}
+            plans={plans}
+            onClose={() => setPlanFor(null)}
+            onSaved={(plan) => {
+              setUsers((all) => all.map((x) => (x.id === planFor.id ? { ...x, plan } : x)))
+              setPlanFor(null)
+            }}
+          />
+        )}
       </AnimatePresence>
     </div>
   )
@@ -290,6 +317,72 @@ function CreateUserModal({ onClose, onCreated }: { onClose: () => void; onCreate
           {loading ? <Loader2 className="size-4 animate-spin" /> : 'Crear cuenta'}
         </button>
       </form>
+    </Modal>
+  )
+}
+
+function PlanModal({ user, plans, onClose, onSaved }: { user: UserRow; plans: PlanOption[]; onClose: () => void; onSaved: (p: NonNullable<UserRow['plan']>) => void }) {
+  const addMonths = (m: number) => {
+    const d = new Date()
+    d.setMonth(d.getMonth() + m)
+    return d.toISOString().slice(0, 10)
+  }
+  const [plan, setPlan] = useState(user.plan?.id ?? plans[0]?.id ?? 'trial')
+  const [until, setUntil] = useState(user.plan?.until ?? addMonths(1))
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  return (
+    <Modal onClose={onClose}>
+      <h2 className="text-xl font-semibold tracking-tight">Plan de {user.displayName}</h2>
+      <p className="mt-1 text-sm text-muted">Mientras los pagos en línea están pendientes, activa aquí el plan cuando el fotógrafo te pague.</p>
+      <div className="mt-5 grid gap-2">
+        {plans.map((p) => (
+          <button
+            key={p.id}
+            type="button"
+            onClick={() => setPlan(p.id)}
+            className={`flex items-center justify-between rounded-2xl border px-4 py-3 text-left transition ${plan === p.id ? 'border-ink ring-4 ring-ink/5' : 'border-line hover:border-ink/40'}`}
+          >
+            <span className="text-sm font-medium">{p.name}</span>
+            <span className="text-xs text-muted">{p.storageGb >= 1000 ? `${p.storageGb / 1000} TB` : `${p.storageGb} GB`}</span>
+          </button>
+        ))}
+      </div>
+      <div className="mt-4">
+        <label className="label" htmlFor="plan-until">Vigente hasta</label>
+        <input id="plan-until" type="date" className="input" value={until ?? ''} onChange={(e) => setUntil(e.target.value)} />
+        <div className="mt-2 flex flex-wrap gap-1.5">
+          {[
+            ['+1 mes', 1],
+            ['+3 meses', 3],
+            ['+1 año', 12],
+          ].map(([l, m]) => (
+            <button key={l} type="button" onClick={() => setUntil(addMonths(m as number))} className="chip h-7 hover:border-ink">
+              {l}
+            </button>
+          ))}
+        </div>
+      </div>
+      {error && <p className="mt-3 text-sm text-bad">{error}</p>}
+      <button
+        className="btn-primary mt-6 h-12 w-full"
+        disabled={saving}
+        onClick={async () => {
+          setSaving(true)
+          setError(null)
+          const res = await fetch(`/api/super/users/${user.id}`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ plan, until }),
+          })
+          const out = await res.json()
+          setSaving(false)
+          if (!res.ok) return setError(out.error ?? 'No se pudo guardar')
+          onSaved(out.plan)
+        }}
+      >
+        {saving ? <Loader2 className="size-4 animate-spin" /> : 'Guardar plan'}
+      </button>
     </Modal>
   )
 }
