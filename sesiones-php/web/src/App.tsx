@@ -3,6 +3,7 @@ import { BrowserRouter, MemoryRouter, Route, Routes } from 'react-router'
 import { Loading, NotFound } from '@/components/Status'
 import { Entrar, Registro } from '@/pages/Auth'
 import { Confirmado, PagoDemo } from '@/pages/Booking'
+import { ContractPage } from '@/pages/Contract'
 import { Home } from '@/pages/Home'
 import { ProfilePage } from '@/pages/Profile'
 
@@ -35,6 +36,7 @@ export function App() {
         <Route path="/entrar" element={<Entrar />} />
         <Route path="/pago-demo" element={<PagoDemo />} />
         <Route path="/g/:slug" element={<ClientGalleryPage />} />
+        <Route path="/c/:token" element={<ContractPage />} />
         <Route path="/admin" element={<AdminLayout />}>
           <Route index element={<AdminHome />} />
           <Route path="entregas" element={<Entregas />} />

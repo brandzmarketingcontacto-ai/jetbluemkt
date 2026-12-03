@@ -44,10 +44,12 @@ const uid = (prefix: string) => `${prefix}-${Math.random().toString(36).slice(2,
 export function ProfileEditor({
   initial,
   images,
+  defaultContract = '',
   isNew,
 }: {
   initial: PublicProfile
   images: { avatarUrl: string | null; coverUrl: string | null }
+  defaultContract?: string
   isNew: boolean
 }) {
   const [p, setP] = useState(initial)
@@ -458,6 +460,28 @@ export function ProfileEditor({
                 </button>
               )}
             </div>
+          </Section>
+
+          {/* Contrato */}
+          <Section title="Contrato" desc="Se genera para cada reserva y tu cliente lo firma desde su celular.">
+            <textarea
+              id="contract-template"
+              rows={12}
+              className="input h-auto resize-y py-3 font-mono text-[13px] leading-relaxed"
+              value={p.contractTemplate || defaultContract}
+              onChange={(e) => set('contractTemplate', e.target.value)}
+            />
+            <p className="mt-3 text-xs text-muted">
+              Variables que se llenan solas:{' '}
+              {['{cliente}', '{estudio}', '{servicio}', '{paquete}', '{fecha}', '{hora}', '{precio}', '{pagado}', '{saldo}', '{telefono}', '{correo}'].map((v) => (
+                <code key={v} className="mr-1 rounded bg-mist px-1.5 py-0.5 font-mono text-[11px] text-ink">{v}</code>
+              ))}
+            </p>
+            {p.contractTemplate && p.contractTemplate !== defaultContract && (
+              <button type="button" onClick={() => set('contractTemplate', '')} className="mt-2 text-xs text-muted underline-offset-2 hover:text-ink hover:underline">
+                Usar la plantilla original
+              </button>
+            )}
           </Section>
 
           {/* Horario */}

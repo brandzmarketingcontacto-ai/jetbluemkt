@@ -1,7 +1,7 @@
 <?php
 /** Modelo: usuarios, reservas, entregas y disponibilidad. Mismo formato JSON que usa el frontend. */
 
-const RESERVED_HANDLES = ['admin', 'api', 'g', 'entrar', 'registro', 'salir', 'pago-demo', 'reservar', 'login', 'signup',
+const RESERVED_HANDLES = ['admin', 'api', 'g', 'c', 'entrar', 'registro', 'salir', 'pago-demo', 'reservar', 'login', 'signup',
     'app', 'ayuda', 'precios', 'terminos', 'privacidad', 'static', 'public', 'assets', 'storage', 'favicon.ico',
     'robots.txt', 'sitemap.xml', 'index.html', 'index.php'];
 const CURRENCIES = ['mxn', 'usd', 'eur', 'cop', 'ars', 'clp', 'pen', 'gtq', 'crc', 'dop', 'uyu', 'bob', 'pyg'];
@@ -42,6 +42,16 @@ function default_services(): array
         ]],
     ];
 }
+
+const DEFAULT_CONTRACT = "CONTRATO DE PRESTACIÓN DE SERVICIOS FOTOGRÁFICOS\n\n"
+    . "Entre {estudio} (\"el estudio\") y {cliente} (\"el cliente\").\n\n"
+    . "1. Servicio. {servicio} · paquete {paquete}, el {fecha} a las {hora}.\n"
+    . "2. Precio. El precio total es de {precio}. El cliente ha pagado {pagado} y el saldo de {saldo} se cubre a más tardar el día de la sesión.\n"
+    . "3. Cambios de fecha. Se puede reprogramar sin costo avisando con al menos 48 horas. El anticipo no es reembolsable.\n"
+    . "4. Entrega. Las fotos editadas se entregan en una galería privada en línea en el plazo indicado en el paquete.\n"
+    . "5. Uso de imágenes. El cliente puede usar las fotos para fines personales. El estudio puede usar una selección en su portafolio y redes, salvo que el cliente indique lo contrario por escrito.\n"
+    . "6. Cancelación. Si el estudio no puede asistir por causa de fuerza mayor, devolverá el 100% de lo pagado o reprogramará la sesión.\n\n"
+    . "Al firmar, ambas partes aceptan estos términos.";
 
 /* ───────────── Usuarios ───────────── */
 

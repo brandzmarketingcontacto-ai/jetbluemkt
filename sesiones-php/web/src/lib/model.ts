@@ -62,6 +62,8 @@ export type PublicProfile = {
   contactEmail: string
   phone: string
   instagram: string
+  /** Plantilla del contrato (vacío = plantilla por defecto) */
+  contractTemplate?: string
   /** Número de WhatsApp con lada internacional, ej. +52 55 1234 5678 */
   whatsapp: string
   /** Links extra de la tarjeta digital (portafolio, TikTok, YouTube, web…) */
@@ -74,7 +76,7 @@ export type PublicProfile = {
 }
 
 export const RESERVED_HANDLES = new Set([
-  'admin', 'api', 'g', 'entrar', 'registro', 'salir', 'pago-demo', 'reservar', 'login', 'signup', 'app',
+  'admin', 'api', 'g', 'c', 'entrar', 'registro', 'salir', 'pago-demo', 'reservar', 'login', 'signup', 'app',
   'ayuda', 'precios', 'terminos', 'privacidad', 'static', 'public', 'favicon.ico', 'robots.txt', 'sitemap.xml',
 ])
 

@@ -2,7 +2,8 @@
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { AnimatePresence, motion } from 'motion/react'
-import { ArrowUpRight, ChevronDown, FolderPlus, Loader2, Mail, Phone, Plus, Search, Trash2, Wallet, X } from 'lucide-react'
+import { ArrowUpRight, Check, ChevronDown, Copy, FileSignature, FolderPlus, Loader2, Mail, Phone, Plus, Search, Trash2, Wallet, X } from 'lucide-react'
+import { siteOrigin } from '@/lib/nav'
 import { WhatsAppIcon } from '@/components/Icons'
 import { useMemo, useState } from 'react'
 import type { Booking, BookingStatus, Payment } from '@/lib/types'
@@ -132,6 +133,19 @@ export function BookingsBoard({
       setBookings((all) => all.map((x) => (x.id === b.id ? booking : x)))
     }
   }
+
+  async function makeContract(b: Booking) {
+    setBusy(b.id)
+    const res = await fetch(`/api/admin/bookings/${b.id}/contract`, { method: 'POST' })
+    const out = await res.json()
+    if (res.ok) setBookings((all) => all.map((x) => (x.id === b.id ? out.booking : x)))
+    else alert(out.error ?? 'No se pudo generar el contrato')
+    setBusy(null)
+  }
+
+  const contractUrl = (b: Booking) => `${siteOrigin()}/c/${b.contract?.token}`
+  const contractWa = (b: Booking) =>
+    whatsappUrl(b.client.phone ?? '', `Hola ${b.client.name.split(' ')[0]}, aquí está tu contrato para la sesión del ${formatDateLong(b.date).toLowerCase()}. Puedes leerlo y firmarlo desde tu celular: ${contractUrl(b)}`)
 
   const reminder = (b: Booking) =>
     whatsappUrl(
@@ -293,6 +307,15 @@ export function BookingsBoard({
                                   </ul>
                                 )}
                               </div>
+                              {b.status !== 'cancelled' && (
+                                <ContractBlock
+                                  booking={b}
+                                  busy={busy === b.id}
+                                  url={b.contract ? contractUrl(b) : ''}
+                                  wa={b.contract ? contractWa(b) : null}
+                                  onCreate={() => makeContract(b)}
+                                />
+                              )}
                               <p className="font-mono text-xs text-subtle">
                                 Ref. {b.id.slice(-8).toUpperCase()}{b.paymentRef ? ` · ${b.paymentRef}` : ''}
                               </p>
@@ -353,6 +376,54 @@ export function BookingsBoard({
           />
         )}
       </AnimatePresence>
+    </div>
+  )
+}
+
+function ContractBlock({ booking, busy, url, wa, onCreate }: { booking: Booking; busy: boolean; url: string; wa: string | null; onCreate: () => void }) {
+  const [copied, setCopied] = useState(false)
+  const c = booking.contract
+  return (
+    <div className="max-w-md rounded-2xl border border-line bg-paper p-3">
+      <div className="flex items-center justify-between gap-3">
+        <p className="flex items-center gap-2 text-xs font-semibold tracking-wide text-muted uppercase">
+          <FileSignature className="size-3.5" /> Contrato
+        </p>
+        {c?.signedAt ? (
+          <span className="chip h-6 border-ok/30 bg-ok/10 text-[11px] text-ok"><Check className="size-3" /> Firmado</span>
+        ) : c ? (
+          <span className="chip h-6 text-[11px]">Enviado · sin firmar</span>
+        ) : null}
+      </div>
+      {!c ? (
+        <button onClick={onCreate} disabled={busy} className="btn-ghost btn-sm mt-3 h-8">
+          {busy ? <Loader2 className="size-3.5 animate-spin" /> : <FileSignature className="size-3.5" />} Generar contrato
+        </button>
+      ) : c.signedAt ? (
+        <p className="mt-2 text-xs text-muted">
+          Firmado por <span className="font-medium text-ink">{c.signerName}</span> el {new Date(c.signedAt).toLocaleString('es-MX', { dateStyle: 'medium', timeStyle: 'short' })} ·{' '}
+          <a href={url} target="_blank" rel="noreferrer" className="font-medium text-ink underline underline-offset-2">Ver contrato</a>
+        </p>
+      ) : (
+        <div className="mt-3 flex flex-wrap gap-2">
+          <button
+            onClick={async () => {
+              await navigator.clipboard.writeText(url).catch(() => null)
+              setCopied(true)
+              setTimeout(() => setCopied(false), 1500)
+            }}
+            className="btn-ghost btn-sm h-8"
+          >
+            {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />} {copied ? 'Copiado' : 'Copiar link'}
+          </button>
+          {wa && (
+            <a href={wa} target="_blank" rel="noreferrer" className="btn-primary btn-sm h-8">
+              <WhatsAppIcon className="size-3.5" /> Enviar por WhatsApp
+            </a>
+          )}
+          <a href={url} target="_blank" rel="noreferrer" className="btn btn-sm h-8 text-muted hover:text-ink">Ver</a>
+        </div>
+      )}
     </div>
   )
 }

@@ -134,10 +134,10 @@ export function EntregaEditor() {
 export function Perfil() {
   useTitle('Mi perfil')
   const [sp] = useSearchParams()
-  const { data, error } = useApi<{ profile: PublicProfile; images: Images }>('/api/admin/profile')
+  const { data, error } = useApi<{ profile: PublicProfile; images: Images; defaultContract: string }>('/api/admin/profile')
   if (error) return <ErrorBox message={error.message} />
   if (!data) return <Loading />
-  return <ProfileEditor initial={data.profile} images={data.images} isNew={sp.get('nuevo') === '1'} />
+  return <ProfileEditor initial={data.profile} images={data.images} defaultContract={data.defaultContract} isNew={sp.get('nuevo') === '1'} />
 }
 
 export function Super() {

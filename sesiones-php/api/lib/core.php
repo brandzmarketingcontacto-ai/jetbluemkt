@@ -97,6 +97,12 @@ function migrate(PDO $pdo): void
         created_at DATETIME NOT NULL,
         INDEX idx_bookings_user_date (user_id, date)
     ) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+    $pdo->exec("CREATE TABLE IF NOT EXISTS contracts (
+        token VARCHAR(32) PRIMARY KEY,
+        booking_id VARCHAR(48) NOT NULL,
+        created_at DATETIME NOT NULL,
+        INDEX idx_contracts_booking (booking_id)
+    ) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
     $pdo->exec("CREATE TABLE IF NOT EXISTS galleries (
         id VARCHAR(16) PRIMARY KEY,
         user_id VARCHAR(16) NOT NULL,

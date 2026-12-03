@@ -144,6 +144,7 @@ function clean_profile(array $in, array $user): array
         'phone' => str_in($in, 'phone', 40),
         'instagram' => str_in($in, 'instagram', 60),
         'whatsapp' => str_in($in, 'whatsapp', 30),
+        'contractTemplate' => mb_substr(trim((string)($in['contractTemplate'] ?? '')), 0, 20000),
         'links' => $links,
         'avatarKey' => $in['avatarKey'] ?? ($user['avatarKey'] ?? null),
         'coverKey' => $in['coverKey'] ?? ($user['coverKey'] ?? null),
@@ -355,7 +356,7 @@ route('GET', '/bookings/([0-9a-z-]+)', function ($id) {
     if (!$b) fail('No encontrada', 404);
     $owner = get_user($b['userId']);
     $pub = $b;
-    unset($pub['client']['email'], $pub['client']['phone'], $pub['client']['notes'], $pub['paymentRef']);
+    unset($pub['client']['email'], $pub['client']['phone'], $pub['client']['notes'], $pub['paymentRef'], $pub['contract'], $pub['payments']);
     json_out(['booking' => $pub, 'owner' => $owner ? ['handle' => $owner['handle'], 'displayName' => $owner['displayName'], 'timeZone' => $owner['settings']['timeZone']] + profile_images($owner) : null]);
 });
 
@@ -441,7 +442,11 @@ route('GET', '/admin/bookings', function () {
     $u = require_user();
     $galleries = q('SELECT COUNT(*) AS n FROM galleries WHERE user_id = ?', [$u['id']])->fetch();
     json_out([
-        'bookings' => array_map('with_payments', list_bookings($u['id'])),
+        'bookings' => array_map(function ($b) {
+            $b = with_payments($b);
+            if (isset($b['contract']['signature'])) $b['contract']['signature'] = true;
+            return $b;
+        }, list_bookings($u['id'])),
         'galleryCount' => (int)$galleries['n'],
         'handle' => $u['handle'], 'currency' => $u['settings']['currency'],
         'timeZone' => $u['settings']['timeZone'], 'depositPercent' => (int)$u['settings']['depositPercent'],
@@ -505,6 +510,76 @@ route('DELETE', '/admin/bookings/([0-9a-z-]+)/payments', function ($id) {
     $b['amountPaid'] = booking_paid($b);
     save_booking($b);
     json_out(['booking' => $b]);
+});
+
+/* Contratos con firma */
+function money_fmt(int $cents, string $currency): string
+{
+    $sym = in_array($currency, ['eur'], true) ? '€' : '$';
+    return $sym . number_format($cents / 100, $cents % 100 ? 2 : 0) . ' ' . strtoupper($currency);
+}
+
+function contract_text(array $user, array $b): string
+{
+    $tpl = trim((string)($user['contractTemplate'] ?? '')) ?: DEFAULT_CONTRACT;
+    $paid = booking_paid($b);
+    $months = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+    [$y, $m, $d] = array_map('intval', explode('-', $b['date']));
+    $vars = [
+        '{estudio}' => $user['displayName'], '{cliente}' => $b['client']['name'], '{servicio}' => $b['serviceName'],
+        '{paquete}' => $b['packageName'], '{fecha}' => "$d de {$months[$m - 1]} de $y", '{hora}' => $b['time'],
+        '{precio}' => money_fmt((int)$b['price'], $b['currency']), '{pagado}' => money_fmt($paid, $b['currency']),
+        '{saldo}' => money_fmt(max(0, (int)$b['price'] - $paid), $b['currency']), '{telefono}' => $b['client']['phone'] ?? '',
+        '{correo}' => $b['client']['email'] ?? '',
+    ];
+    return strtr($tpl, $vars);
+}
+
+route('POST', '/admin/bookings/([0-9a-z-]+)/contract', function ($id) {
+    $u = require_user();
+    $b = get_booking($id);
+    if (!$b || $b['userId'] !== $u['id']) fail('No encontrada', 404);
+    if (!empty($b['contract']['signedAt'])) fail('Este contrato ya está firmado.');
+    $token = $b['contract']['token'] ?? rid(24, 'abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789');
+    $b['contract'] = ['token' => $token, 'body' => contract_text($u, with_payments($b)), 'createdAt' => now_iso()];
+    save_booking($b);
+    q('INSERT IGNORE INTO contracts (token, booking_id, created_at) VALUES (?, ?, ?)', [$token, $b['id'], sql_date(now_iso())]);
+    json_out(['booking' => with_payments($b)]);
+});
+
+function contract_by_token(string $token): array
+{
+    if (!preg_match('/^[A-Za-z0-9]{24}$/', $token)) fail('Contrato no encontrado', 404);
+    $r = q('SELECT booking_id FROM contracts WHERE token = ?', [$token])->fetch();
+    $b = $r ? get_booking($r['booking_id']) : null;
+    if (!$b || ($b['contract']['token'] ?? '') !== $token) fail('Contrato no encontrado', 404);
+    return $b;
+}
+
+route('GET', '/contracts/([A-Za-z0-9]+)', function ($token) {
+    $b = contract_by_token($token);
+    $owner = get_user($b['userId']);
+    $c = $b['contract'];
+    json_out([
+        'contract' => ['body' => $c['body'], 'createdAt' => $c['createdAt'], 'signedAt' => $c['signedAt'] ?? null,
+            'signerName' => $c['signerName'] ?? null, 'signature' => $c['signature'] ?? null],
+        'booking' => ['clientName' => $b['client']['name'], 'serviceName' => $b['serviceName'], 'packageName' => $b['packageName'], 'date' => $b['date'], 'time' => $b['time']],
+        'studio' => ['displayName' => $owner['displayName'], 'handle' => $owner['handle'], 'avatarUrl' => profile_images($owner)['avatarUrl']],
+    ]);
+});
+
+route('POST', '/contracts/([A-Za-z0-9]+)/sign', function ($token) {
+    $b = contract_by_token($token);
+    if (!empty($b['contract']['signedAt'])) fail('Este contrato ya fue firmado.');
+    $in = body();
+    $name = str_in($in, 'name', 120);
+    $sig = (string)($in['signature'] ?? '');
+    if (mb_strlen($name) < 3) fail('Escribe tu nombre completo.');
+    if (!preg_match('#^data:image/png;base64,[A-Za-z0-9+/=]+$#', $sig) || strlen($sig) > 400000) fail('Dibuja tu firma.');
+    $b['contract'] += ['signedAt' => now_iso(), 'signerName' => $name, 'signature' => $sig,
+        'signerIp' => $_SERVER['HTTP_X_FORWARDED_FOR'] ?? $_SERVER['REMOTE_ADDR'] ?? ''];
+    save_booking($b);
+    json_out(['ok' => true, 'signedAt' => $b['contract']['signedAt']]);
 });
 
 route('GET', '/admin/galleries', function () {
@@ -669,7 +744,7 @@ route('DELETE', '/admin/galleries/(g[0-9a-z]{10})/files', function ($id) {
 
 route('GET', '/admin/profile', function () {
     $u = require_user();
-    json_out(['profile' => public_profile($u), 'images' => profile_images($u)]);
+    json_out(['profile' => public_profile($u), 'images' => profile_images($u), 'defaultContract' => DEFAULT_CONTRACT]);
 });
 
 route('PATCH', '/admin/profile', function () {

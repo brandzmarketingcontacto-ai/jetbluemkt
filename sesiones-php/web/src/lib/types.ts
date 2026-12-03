@@ -33,6 +33,7 @@ export type Booking = {
   paymentRef?: string
   galleryId?: string | null
   payments?: Payment[]
+  contract?: { token: string; body?: string; createdAt: string; signedAt?: string; signerName?: string; signature?: string | boolean }
   client: { name: string; email?: string; phone?: string; notes?: string }
 }
 

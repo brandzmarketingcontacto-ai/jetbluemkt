@@ -355,6 +355,51 @@ route('DELETE', '/admin/bookings/([0-9a-z-]+)/payments', (m, _b, q) => {
   return { booking: bk }
 })
 
+const contracts = new Map<string, string>()
+const DEMO_CONTRACT =
+  'CONTRATO DE PRESTACIÓN DE SERVICIOS FOTOGRÁFICOS\n\nEntre {estudio} ("el estudio") y {cliente} ("el cliente").\n\n' +
+  '1. Servicio. {servicio} · paquete {paquete}, el {fecha} a las {hora}.\n' +
+  '2. Precio. El precio total es de {precio}. El cliente ha pagado {pagado} y el saldo de {saldo} se cubre a más tardar el día de la sesión.\n' +
+  '3. Cambios de fecha. Se puede reprogramar sin costo avisando con al menos 48 horas. El anticipo no es reembolsable.\n' +
+  '4. Entrega. Las fotos editadas se entregan en una galería privada en línea.\n' +
+  '5. Uso de imágenes. El estudio puede usar una selección en su portafolio, salvo que el cliente indique lo contrario.\n\n' +
+  'Al firmar, ambas partes aceptan estos términos.'
+const mx = (c: number) => `$${(c / 100).toLocaleString('es-MX')} MXN`
+route('POST', '/admin/bookings/([0-9a-z-]+)/contract', (m) => {
+  const u = needUser()
+  const bk = bookings.find((x) => x.id === m[1] && x.userId === u.id) ?? fail('No encontrada', 404)
+  const token = bk.contract?.token ?? rid(24)
+  const paid = sumPaid(bk)
+  const body = (u.contractTemplate || DEMO_CONTRACT)
+    .replaceAll('{estudio}', u.displayName)
+    .replaceAll('{cliente}', bk.client.name)
+    .replaceAll('{servicio}', bk.serviceName)
+    .replaceAll('{paquete}', bk.packageName)
+    .replaceAll('{fecha}', bk.date)
+    .replaceAll('{hora}', bk.time)
+    .replaceAll('{precio}', mx(bk.price))
+    .replaceAll('{pagado}', mx(paid))
+    .replaceAll('{saldo}', mx(bk.price - paid))
+  bk.contract = { token, body, createdAt: now() }
+  contracts.set(token, bk.id)
+  return { booking: bk }
+})
+route('GET', '/contracts/([A-Za-z0-9]+)', (m) => {
+  const bk = bookings.find((x) => x.id === contracts.get(m[1])) ?? fail('Contrato no encontrado', 404)
+  const o = users.find((u) => u.id === bk.userId)!
+  const c = bk.contract!
+  return {
+    contract: { body: c.body, createdAt: c.createdAt, signedAt: c.signedAt ?? null, signerName: c.signerName ?? null, signature: (c.signature as string) ?? null },
+    booking: { clientName: bk.client.name, serviceName: bk.serviceName, packageName: bk.packageName, date: bk.date, time: bk.time },
+    studio: { displayName: o.displayName, handle: o.handle, avatarUrl: url(o.avatarKey) },
+  }
+})
+route('POST', '/contracts/([A-Za-z0-9]+)/sign', (m, b) => {
+  const bk = bookings.find((x) => x.id === contracts.get(m[1])) ?? fail('Contrato no encontrado', 404)
+  Object.assign(bk.contract!, { signedAt: now(), signerName: String(b.name), signature: String(b.signature) })
+  return { ok: true }
+})
+
 route('GET', '/admin/galleries', () => {
   const u = needUser()
   return {
@@ -448,7 +493,7 @@ route('DELETE', '/admin/galleries/(g[0-9a-z]+)/files', (m, _b, q) => {
 })
 route('GET', '/admin/profile', () => {
   const u = needUser()
-  return { profile: pub(u), images: images(u) }
+  return { profile: pub(u), images: images(u), defaultContract: DEMO_CONTRACT }
 })
 route('PATCH', '/admin/profile', (_m, b) => {
   const u = needUser()
