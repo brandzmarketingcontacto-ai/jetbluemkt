@@ -14,6 +14,7 @@ require __DIR__ . '/lib/payments.php';
 require __DIR__ . '/lib/push.php';
 require __DIR__ . '/lib/mail.php';
 require __DIR__ . '/lib/charges.php';
+require __DIR__ . '/lib/billing.php';
 
 set_exception_handler(function (Throwable $e) {
     error_log('[sesiones] ' . $e->getMessage() . ' @ ' . $e->getFile() . ':' . $e->getLine());
@@ -1087,7 +1088,7 @@ function cron_key(): string { return substr(hmac_sign('cron'), 0, 24); }
 
 route('GET', '/cron', function () {
     if (!hash_equals(cron_key(), (string)($_GET['key'] ?? ''))) fail('Clave inválida', 403);
-    $sent = ['tomorrow' => 0, 'overdue' => 0, 'clientEmails' => 0];
+    $sent = ['tomorrow' => 0, 'overdue' => 0, 'clientEmails' => 0, 'subscriptions' => billing_cron()];
     foreach (q('SELECT data FROM users')->fetchAll() as $r) {
         $u = dec($r['data']);
         if (!empty($u['suspended'])) continue;
@@ -1295,6 +1296,90 @@ route('POST', '/p/([A-Za-z0-9]{16})/demo-pay', function ($token) {
     json_out(['ok' => true]);
 });
 
+/* Suscripción del fotógrafo a Sesiones */
+route('GET', '/admin/billing', function () {
+    $u = require_user();
+    if (!empty($_GET['session_id'])) {
+        try { $u = billing_confirm($u, (string)$_GET['session_id']); } catch (Throwable $e) { error_log('[sesiones] billing confirm: ' . $e->getMessage()); }
+    }
+    $p = $u['plan'] ?? [];
+    json_out([
+        'plan' => plan_for($u),
+        'enabled' => billing_enabled(),
+        'plans' => array_values(array_filter(plans(), fn($x) => (int)$x['monthly'] > 0)),
+        'founderLeft' => max(0, FOUNDER_SLOTS - founder_used()),
+        'subscription' => ($p['source'] ?? '') === 'stripe' ? ['status' => $p['status'] ?? null, 'cycle' => $p['cycle'] ?? 'monthly', 'cancelAtPeriodEnd' => !empty($p['cancelAtPeriodEnd']), 'renewsOn' => $p['until'] ?? null, 'planId' => $p['id']] : null,
+        'usageBytes' => storage_used($u['id']),
+    ]);
+});
+
+route('POST', '/admin/billing/checkout', function () {
+    $u = require_user();
+    if (is_super($u)) fail('El super admin no necesita plan.');
+    $in = body();
+    json_out(['url' => billing_checkout($u, (string)($in['plan'] ?? ''), ($in['cycle'] ?? '') === 'yearly' ? 'yearly' : 'monthly')]);
+});
+
+route('POST', '/admin/billing/portal', function () {
+    $u = require_user();
+    $customer = $u['plan']['customerId'] ?? null;
+    if (!billing_enabled() || !$customer) fail('No tienes una suscripción con tarjeta.');
+    $s = stripe_api(platform_key(), 'POST', 'billing_portal/sessions', ['customer' => $customer, 'return_url' => app_url() . '/admin/plan']);
+    json_out(['url' => $s['url']]);
+});
+
+route('POST', '/stripe/webhook', fn() => handle_billing_webhook());
+
+/* Stripe de la plataforma (super admin) */
+route('GET', '/super/billing', function () {
+    require_super();
+    $key = platform_key();
+    $subs = ['active' => 0, 'mrr' => 0];
+    foreach (q('SELECT data FROM users')->fetchAll() as $r) {
+        $p = dec($r['data'])['plan'] ?? [];
+        if (($p['source'] ?? '') !== 'stripe' || !in_array($p['status'] ?? '', ['active', 'trialing', 'past_due'], true)) continue;
+        $subs['active']++;
+        $plan = plan_by_id($p['id']);
+        $subs['mrr'] += ($p['cycle'] ?? '') === 'yearly' ? (int)round($plan['yearly'] / 12 * 100) : (int)$plan['monthly'] * 100;
+    }
+    json_out([
+        'connected' => (bool)$key,
+        'hint' => $key ? substr($key, 0, 8) . '…' . substr($key, -4) : null,
+        'mode' => $key ? (str_contains($key, '_test_') ? 'test' : 'live') : null,
+        'hasWebhook' => (bool)platform_webhook_secret(),
+        'webhookUrl' => app_url() . '/api/stripe/webhook',
+        'founderUsed' => founder_used(),
+        'founderSlots' => FOUNDER_SLOTS,
+        'subscribers' => $subs['active'],
+        'mrr' => $subs['mrr'],
+    ]);
+});
+
+route('PUT', '/super/billing', function () {
+    require_super();
+    $in = body();
+    $cur = platform_billing();
+    $secret = trim((string)($in['secret'] ?? ''));
+    $webhook = trim((string)($in['webhook'] ?? ''));
+    if ($secret !== '') {
+        if (!preg_match('/^(sk|rk)_(live|test)_[A-Za-z0-9]{10,}$/', $secret)) fail('Esa no parece una clave secreta de Stripe (empieza con sk_live_ o sk_test_).');
+        try { stripe_api($secret, 'GET', 'balance'); } catch (Throwable $e) { fail('Stripe rechazó la clave: ' . $e->getMessage()); }
+        $cur['secret'] = encrypt_secret($secret);
+    }
+    if ($webhook !== '') {
+        if (!str_starts_with($webhook, 'whsec_')) fail('El secreto del webhook empieza con whsec_.');
+        $cur['webhook'] = encrypt_secret($webhook);
+    }
+    app_setting('platform_stripe', json_encode($cur));
+    json_out(['ok' => true]);
+});
+
+route('DELETE', '/super/billing', function () {
+    require_super();
+    app_setting('platform_stripe', '{}');
+    json_out(['ok' => true]);
+});
+
 route('GET', '/admin/payments', function () {
     $u = require_user();
     json_out(['connected' => !empty($u['stripe']['secret']), 'hint' => $u['stripe']['hint'] ?? null, 'mode' => $u['stripe']['mode'] ?? null, 'demo' => demo_payments()]);
@@ -1397,7 +1482,7 @@ route('PATCH', '/super/users/(u[0-9a-z]{10})', function ($id) {
         $pid = (string)$in['plan'];
         if (!in_array($pid, array_column(plans(), 'id'), true)) fail('Plan inválido');
         $until = preg_match('/^\d{4}-\d{2}-\d{2}$/', (string)($in['until'] ?? '')) ? $in['until'] : null;
-        $u['plan'] = ['id' => $pid, 'until' => $until];
+        $u['plan'] = array_merge($u['plan'] ?? [], ['id' => $pid, 'until' => $until]);
     }
     save_user($u);
     json_out(['ok' => true, 'plan' => plan_for($u)]);

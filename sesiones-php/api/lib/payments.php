@@ -41,7 +41,7 @@ function pay_modes_for(array $u): array
 
 function stripe_api(string $key, string $method, string $path, array $params = []): array
 {
-    $ch = curl_init('https://api.stripe.com/v1/' . $path . ($method === 'GET' && $params ? '?' . http_build_query($params) : ''));
+    $ch = curl_init(rtrim(config()['stripe_base'] ?? 'https://api.stripe.com', '/') . '/v1/' . $path . ($method === 'GET' && $params ? '?' . http_build_query($params) : ''));
     curl_setopt_array($ch, [
         CURLOPT_CUSTOMREQUEST => $method,
         CURLOPT_RETURNTRANSFER => true,

@@ -103,6 +103,9 @@ function plan_info(array $u): array
         'id' => $p['id'], 'name' => $p['name'], 'storageGb' => (int)$p['storageGb'], 'until' => $until,
         'daysLeft' => $daysLeft, 'expired' => false, 'trial' => $p['id'] === 'trial', 'free' => $p['id'] === 'gratis',
         'maxGalleries' => $p['maxGalleries'] ?? null, 'endedFrom' => $endedFrom,
+        'billing' => ($plan['source'] ?? '') === 'stripe' ? [
+            'status' => $plan['status'] ?? null, 'cycle' => $plan['cycle'] ?? 'monthly', 'cancelAtPeriodEnd' => !empty($plan['cancelAtPeriodEnd']),
+        ] : null,
     ];
 }
 

@@ -489,6 +489,77 @@ route('POST', '/admin/galleries/(g[0-9a-z]+)/email', (_m, b) => {
   return { ok: true }
 })
 
+/* Links de cobro */
+type DemoCharge = { id: string; token: string; concept: string; amount: number; currency: string; allowPartial: boolean; bookingId: string | null; followBalance?: boolean; clientName: string; clientPhone?: string; dueDate: string | null; status: string; payments: { id: string; amount: number; date: string; method: string }[]; createdAt: string; viewedAt?: string }
+const charges: DemoCharge[] = [
+  { id: 'k0000000001', token: 'DemoAlbum0000001', concept: 'Álbum impreso 30×30', amount: 180000, currency: 'mxn', allowPartial: false, bookingId: null, clientName: 'Laura Méndez', clientPhone: '+52 81 5555 9999', dueDate: addDays(today, 5), status: 'open', payments: [], createdAt: now(), viewedAt: now() },
+]
+const chargeOut = (c: DemoCharge) => {
+  const paid = c.payments.reduce((s, p) => s + p.amount, 0)
+  const bk = c.bookingId ? bookings.find((b) => b.id === c.bookingId) : null
+  const remaining = bk && c.followBalance ? Math.max(0, bk.price - sumPaid(bk)) : Math.max(0, c.amount - paid)
+  return {
+    ...c,
+    paid,
+    remaining,
+    status: c.status === 'cancelled' ? 'cancelled' : remaining <= 0 ? 'paid' : paid ? 'partial' : 'open',
+    url: `https://sesiones.site/p/${c.token}`,
+    bookingLabel: bk ? `${bk.serviceName} · ${bk.packageName}` : undefined,
+  }
+}
+route('GET', '/admin/charges', () => ({ charges: charges.filter(() => needUser()).map(chargeOut), canPayOnline: true, hasBank: true }))
+route('POST', '/admin/charges', (_m, b) => {
+  const u = needUser()
+  const bk = b.bookingId ? bookings.find((x) => x.id === b.bookingId) : null
+  const follow = !!bk && !!b.followBalance
+  const amount = follow ? bk!.price - sumPaid(bk!) : Math.round(Number(b.amount) * 100)
+  if (!(amount >= 1000)) fail('El monto mínimo es de $10.')
+  const c: DemoCharge = {
+    id: `k${rid(10)}`, token: rid(16), concept: String(b.concept || (bk ? `Saldo · ${bk.serviceName} ${bk.packageName}` : '')) || fail('Escribe el concepto del cobro.'),
+    amount, currency: u.settings.currency, allowPartial: !!b.allowPartial, bookingId: bk?.id ?? null, followBalance: follow,
+    clientName: String(b.clientName || bk?.client.name || '') || fail('Escribe el nombre del cliente.'), clientPhone: String(b.clientPhone || bk?.client.phone || ''),
+    dueDate: (b.dueDate as string) || null, status: 'open', payments: [], createdAt: now(),
+  }
+  charges.unshift(c)
+  return { charge: chargeOut(c) }
+})
+route('POST', '/admin/charges/(k[0-9a-z]+)/payments', (m, b) => {
+  const c = charges.find((x) => x.id === m[1]) ?? fail('No encontrado', 404)
+  const amount = Math.round(Number(b.amount) * 100)
+  c.payments.push({ id: `p${rid(8)}`, amount, date: today, method: String(b.method) })
+  const bk = c.bookingId ? bookings.find((x) => x.id === c.bookingId) : null
+  if (bk) {
+    bk.payments = [...(bk.payments ?? []), { id: `p${rid(8)}`, amount, date: today, method: b.method as 'efectivo', note: `Link de cobro: ${c.concept}` }]
+    bk.amountPaid = sumPaid(bk)
+  }
+  return { charge: chargeOut(c) }
+})
+route('PATCH', '/admin/charges/(k[0-9a-z]+)', (m, b) => {
+  const c = charges.find((x) => x.id === m[1]) ?? fail('No encontrado', 404)
+  c.status = b.cancelled ? 'cancelled' : 'open'
+  return { charge: chargeOut(c) }
+})
+route('DELETE', '/admin/charges/(k[0-9a-z]+)', (m) => {
+  charges.splice(charges.findIndex((x) => x.id === m[1]), 1)
+  return { ok: true }
+})
+route('GET', '/p/([A-Za-z0-9]+)', (m) => {
+  const c = charges.find((x) => x.token === m[1]) ?? fail('Link no válido', 404)
+  const { payments: _p, ...rest } = chargeOut(c)
+  void _p
+  return { charge: rest, studio: { displayName: ana.displayName, handle: ana.handle, whatsapp: ana.whatsapp, avatarUrl: url(ana.avatarKey) }, canPayOnline: true, bank: { bank: 'BBVA', holder: 'Retratos Con Amor', clabe: '012 580 00123456789 1' } }
+})
+route('POST', '/p/([A-Za-z0-9]+)/pay', () => fail('En la vista previa no se cobra. En sesiones.site abre el pago de Stripe.'))
+
+/* Suscripción a Sesiones */
+route('GET', '/admin/billing', () => ({
+  plan: planInfo(needUser().id), enabled: true, founderLeft: 37, subscription: null, usageBytes: usage(needUser().id),
+  plans: PLANS.filter((p) => p.monthly > 0),
+}))
+route('POST', '/admin/billing/checkout', () => fail('En la vista previa no se cobra. En sesiones.site abre el pago con tarjeta de Stripe.'))
+route('GET', '/super/billing', () => ({ connected: true, hint: 'sk_live_…9f2a', mode: 'live', hasWebhook: true, webhookUrl: 'https://sesiones.site/api/stripe/webhook', founderUsed: 13, founderSlots: 50, subscribers: 21, mrr: 278700 }))
+route('PUT', '/super/billing', () => ({ ok: true }))
+
 const contracts = new Map<string, string>()
 const DEMO_CONTRACT =
   'CONTRATO DE PRESTACIÓN DE SERVICIOS FOTOGRÁFICOS\n\nEntre {estudio} ("el estudio") y {cliente} ("el cliente").\n\n' +

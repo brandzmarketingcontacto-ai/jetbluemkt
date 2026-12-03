@@ -16,6 +16,7 @@ const EntregaEditor = lazy(() => admin().then((m) => ({ default: m.EntregaEditor
 const Perfil = lazy(() => admin().then((m) => ({ default: m.Perfil })))
 const Cobros = lazy(() => import('@/pages/Cobros').then((m) => ({ default: m.Cobros })))
 const ChargePage = lazy(() => import('@/pages/ChargePage').then((m) => ({ default: m.ChargePage })))
+const Plan = lazy(() => import('@/pages/Plan').then((m) => ({ default: m.Plan })))
 const Finanzas = lazy(() => import('@/pages/Finance').then((m) => ({ default: m.Finanzas })))
 const Super = lazy(() => admin().then((m) => ({ default: m.Super })))
 const ClientGalleryPage = lazy(() => import('@/pages/ClientGalleryPage').then((m) => ({ default: m.ClientGalleryPage })))
@@ -50,6 +51,7 @@ export function App() {
           <Route path="perfil" element={<Perfil />} />
           <Route path="finanzas" element={<Finanzas />} />
           <Route path="cobros" element={<Cobros />} />
+          <Route path="plan" element={<Plan />} />
           <Route path="super" element={<Super />} />
         </Route>
         <Route path="/:handle" element={<ProfilePage />} />

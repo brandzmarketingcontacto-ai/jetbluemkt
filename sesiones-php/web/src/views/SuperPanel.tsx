@@ -1,7 +1,7 @@
 
 import { AnimatePresence, motion } from 'motion/react'
 import { ArrowUpRight, Building2, Check, Copy, KeyRound, Loader2, Plus, Search, ShieldCheck, User, UserCheck, UserX, X } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { formatDateShort } from '@/lib/dates'
 import { initials, platform, slugifyHandle, type ProfileKind } from '@/lib/model'
 import { siteOrigin } from '@/lib/nav'
@@ -17,7 +17,7 @@ export type UserRow = {
   isSuper: boolean
   bookings: number
   galleries: number
-  plan?: { id: string; name: string; storageGb: number; until: string | null; daysLeft: number | null; expired: boolean; trial: boolean }
+  plan?: { id: string; name: string; storageGb: number; until: string | null; daysLeft: number | null; expired: boolean; trial: boolean; billing?: { status: string | null; cycle: string; cancelAtPeriodEnd: boolean } | null }
   usageBytes?: number
 }
 
@@ -92,6 +92,8 @@ export function SuperPanel({ initial, plans = [], cronUrl }: { initial: UserRow[
         <Stat label="Entregas totales" value={stats.galleries} />
       </div>
 
+      <PlatformBilling />
+
       {cronUrl && (
         <details className="mt-4 rounded-3xl border border-line p-4 text-sm">
           <summary className="cursor-pointer font-medium">Recordatorios automáticos (cron)</summary>
@@ -143,6 +145,8 @@ export function SuperPanel({ initial, plans = [], cronUrl }: { initial: UserRow[
                   {u.plan.name}
                   {u.plan.expired && <span className="text-bad">· vencido</span>}
                   {!u.plan.expired && u.plan.daysLeft !== null && <span className="text-muted">· {u.plan.daysLeft} d</span>}
+                  {u.plan.billing && ['active', 'trialing'].includes(u.plan.billing.status ?? '') && !u.plan.billing.cancelAtPeriodEnd && <span className="rounded-full bg-ink px-1.5 text-[10px] text-paper">Paga</span>}
+                  {u.plan.billing?.status === 'past_due' && <span className="text-warn">· pago falló</span>}
                 </span>
                 <span className="text-[11px] text-muted tabular-nums">{gbText(u.usageBytes ?? 0)} de {u.plan.storageGb} GB</span>
               </button>
@@ -432,5 +436,85 @@ function CredentialsModal({ creds, onClose }: { creds: Credentials; onClose: () 
         <button onClick={onClose} className="btn-primary flex-1">Listo</button>
       </div>
     </Modal>
+  )
+}
+
+type Billing = { connected: boolean; hint: string | null; mode: string | null; hasWebhook: boolean; webhookUrl: string; founderUsed: number; founderSlots: number; subscribers: number; mrr: number }
+
+/** Stripe de la plataforma: aquí cobra Sesiones las suscripciones de los fotógrafos. */
+function PlatformBilling() {
+  const [b, setB] = useState<Billing | null>(null)
+  const [secret, setSecret] = useState('')
+  const [webhook, setWebhook] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const load = () => fetch('/api/super/billing').then((r) => r.json()).then(setB).catch(() => null)
+  useEffect(() => {
+    void load()
+  }, [])
+  if (!b) return null
+  const save = async () => {
+    setBusy(true)
+    setError(null)
+    const r = await fetch('/api/super/billing', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ secret, webhook }) })
+    const out = await r.json()
+    if (!r.ok) setError(out.error ?? 'No se pudo guardar')
+    else {
+      setSecret('')
+      setWebhook('')
+      await load()
+    }
+    setBusy(false)
+  }
+  return (
+    <div className="mt-6 rounded-3xl border border-line p-5">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <p className="font-semibold">Cobro de suscripciones · Stripe de Sesiones</p>
+          <p className="mt-0.5 text-sm text-muted">
+            {b.connected
+              ? `Conectado (${b.hint}${b.mode === 'test' ? ' · modo prueba' : ''}). Los fotógrafos pagan su plan en "Mi plan".`
+              : 'Pega la clave secreta de la cuenta de Stripe con la que Sesiones cobra los planes. Es distinta de la de tu estudio.'}
+          </p>
+        </div>
+        {b.connected && (
+          <div className="flex gap-6 text-right">
+            <div>
+              <p className="text-xs text-muted">Suscriptores</p>
+              <p className="text-xl font-semibold">{b.subscribers}</p>
+            </div>
+            <div>
+              <p className="text-xs text-muted">Ingreso mensual</p>
+              <p className="text-xl font-semibold">${(b.mrr / 100).toLocaleString('es-MX')}</p>
+            </div>
+            <div>
+              <p className="text-xs text-muted">Fundadores</p>
+              <p className="text-xl font-semibold">{b.founderUsed}/{b.founderSlots}</p>
+            </div>
+          </div>
+        )}
+      </div>
+      <div className="mt-4 grid gap-3 md:grid-cols-[1fr_1fr_auto]">
+        <input className="input font-mono text-sm" type="password" placeholder={b.connected ? 'Cambiar clave (sk_live_…)' : 'Clave secreta sk_live_…'} value={secret} onChange={(e) => setSecret(e.target.value.trim())} />
+        <input className="input font-mono text-sm" type="password" placeholder={b.hasWebhook ? 'Webhook guardado ✓ (cambiar: whsec_…)' : 'Secreto del webhook whsec_…'} value={webhook} onChange={(e) => setWebhook(e.target.value.trim())} />
+        <button className="btn-primary h-12" disabled={busy || (!secret && !webhook)} onClick={save}>
+          {busy ? <Loader2 className="size-4 animate-spin" /> : 'Guardar'}
+        </button>
+      </div>
+      {error && <p className="mt-2 text-sm text-bad">{error}</p>}
+      <details className="mt-3 text-sm">
+        <summary className="cursor-pointer font-medium">Cómo configurarlo (5 minutos)</summary>
+        <ol className="mt-2 list-decimal space-y-1.5 pl-5 text-muted">
+          <li>Stripe → Desarrolladores → Claves de API → copia la <b>clave secreta</b> y pégala arriba.</li>
+          <li>
+            Stripe → Desarrolladores → Webhooks → <b>Agregar destino</b> con esta URL:
+            <code className="mt-1 block rounded-xl bg-mist p-2 font-mono text-xs break-all text-ink">{b.webhookUrl}</code>
+            Eventos: <code className="font-mono text-xs">checkout.session.completed, customer.subscription.updated, customer.subscription.deleted, invoice.paid, invoice.payment_failed</code>. Copia el <b>secreto de firma</b> (whsec_…) y pégalo arriba.
+          </li>
+          <li>Stripe → Configuración → Facturación → <b>Portal de clientes</b> → Guardar (permite cancelar y cambiar tarjeta).</li>
+          <li>Sin webhook también funciona: el plan se activa al pagar y el cron revisa las renovaciones.</li>
+        </ol>
+      </details>
+    </div>
   )
 }

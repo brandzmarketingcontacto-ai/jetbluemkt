@@ -10,7 +10,11 @@ const SCREENS = [
   [`/g/${demoGallerySlug}`, 'Galería del cliente'],
   ['/admin', 'Panel · Agenda'],
   ['/admin/entregas', 'Panel · Entregas'],
+  ['/admin/cobros', 'Panel · Cobros'],
+  ['/admin/finanzas', 'Panel · Finanzas'],
   ['/admin/perfil', 'Panel · Perfil'],
+  ['/admin/plan', 'Panel · Mi plan'],
+  ['/p/DemoAlbum0000001', 'Link de cobro (cliente)'],
   ['/admin/super', 'Super admin'],
   ['/registro', 'Registro'],
 ] as const

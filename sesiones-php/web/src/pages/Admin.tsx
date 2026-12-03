@@ -70,7 +70,7 @@ function PlanBar({ plan, bytes }: { plan: PlanInfo; bytes: number }) {
           <span className="h-1.5 w-28 overflow-hidden rounded-full bg-fog">
             <span className={`block h-full rounded-full ${pct > 90 ? 'bg-bad' : 'bg-ink'}`} style={{ width: `${Math.max(2, pct)}%` }} />
           </span>
-          <a href="/#precios" target="_blank" rel="noreferrer" className="font-medium underline-offset-2 hover:underline">Planes</a>
+          <Link href="/admin/plan" className="font-medium underline-offset-2 hover:underline">{plan.trial || plan.free ? 'Suscribirme' : 'Mi plan'}</Link>
         </div>
       </div>
     </div>

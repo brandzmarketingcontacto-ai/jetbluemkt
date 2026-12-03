@@ -31,6 +31,10 @@ Las tablas de MySQL se crean solas en la primera petición.
 - **Correo:** crear `notificaciones@sesiones.site` en hPanel → Correos y poner su contraseña en
   `api/config.php` → `mail.smtp.pass` (ver `config.sample.php`). Sin contraseña se usa `mail()`.
 - **Stripe:** cada fotógrafo pone su clave secreta en Perfil → Pagos (se guarda cifrada con `app_secret`).
+- **Links de cobro:** pestaña Cobros; página pública `/p/{token}` (Stripe del fotógrafo y/o su CLABE). Los pagos se suman a la reserva y a Finanzas.
+- **Suscripciones de la plataforma:** Super admin → "Cobro de suscripciones" (clave de Stripe de Sesiones + secreto del webhook
+  `https://sesiones.site/api/stripe/webhook`). Los fotógrafos pagan en `/admin/plan`; el cron también revisa renovaciones.
+  Para pruebas locales, `stripe_base` en `config.php` apunta a un Stripe falso.
 - **Calendario:** Perfil → Calendario genera un feed iCal privado (`/api/ical/{usuario}/{token}.ics`).
 - **Avisos al celular:** Web Push (PWA); las llaves VAPID se generan solas en la base de datos.
 
