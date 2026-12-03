@@ -1,11 +1,12 @@
 
 import { Check, Link2 } from 'lucide-react'
 import { useState } from 'react'
+import { siteOrigin } from '@/lib/nav'
 
 export function CopyLink({ path, compact }: { path: string; compact?: boolean }) {
   const [copied, setCopied] = useState(false)
   const copy = async () => {
-    const url = `${window.location.origin}${path}`
+    const url = `${siteOrigin()}${path}`
     try {
       await navigator.clipboard.writeText(url)
     } catch {

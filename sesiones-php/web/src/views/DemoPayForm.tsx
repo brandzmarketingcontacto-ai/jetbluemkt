@@ -1,6 +1,7 @@
 
 import { Loader2, Lock } from 'lucide-react'
 import { useState } from 'react'
+import { hardNavigate } from '@/lib/nav'
 
 export function DemoPayForm({ bookingId, handle, email }: { bookingId: string; handle: string; email: string }) {
   const [loading, setLoading] = useState(false)
@@ -9,7 +10,7 @@ export function DemoPayForm({ bookingId, handle, email }: { bookingId: string; h
     e.preventDefault()
     setLoading(true)
     await fetch(`/api/bookings/${bookingId}/demo-pay`, { method: 'POST' })
-    window.location.href = `/${handle}/confirmado?b=${bookingId}`
+    hardNavigate(`/${handle}/confirmado?b=${bookingId}`)
   }
 
   return (

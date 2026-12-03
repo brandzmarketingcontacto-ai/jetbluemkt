@@ -11,6 +11,7 @@ import {
   Loader2,
   Lock,
   LockOpen,
+  Heart,
   Play,
   Star,
   Trash2,
@@ -64,6 +65,10 @@ export function GalleryEditor({
   const [error, setError] = useState<string | null>(null)
   const inputRef = useRef<HTMLInputElement>(null)
   const registerChain = useRef(Promise.resolve())
+
+  const favorites = useMemo(() => new Set(gallery.favorites ?? []), [gallery.favorites])
+  const [onlyFavs, setOnlyFavs] = useState(false)
+  const shown = onlyFavs ? files.filter((f) => favorites.has(f.id)) : files
 
   const totals = useMemo(
     () => ({
@@ -291,11 +296,24 @@ export function GalleryEditor({
             )}
           </AnimatePresence>
 
+          {/* Favoritas elegidas por el cliente */}
+          {favorites.size > 0 && (
+            <div className="mt-6 flex items-center justify-between gap-3 rounded-2xl border border-line bg-paper px-4 py-3">
+              <p className="flex items-center gap-2 text-sm">
+                <Heart className="size-4 fill-current" />
+                <span><span className="font-semibold">{favorites.size}</span> favoritas elegidas por el cliente</span>
+              </p>
+              <button onClick={() => setOnlyFavs((v) => !v)} className={`btn btn-sm h-8 ${onlyFavs ? 'bg-ink text-paper' : 'border border-line hover:border-ink'}`}>
+                {onlyFavs ? 'Ver todas' : 'Ver solo favoritas'}
+              </button>
+            </div>
+          )}
+
           {/* Archivos */}
           {files.length > 0 && (
             <div className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
               <AnimatePresence>
-                {files.map((f) => (
+                {shown.map((f) => (
                   <motion.div
                     key={f.id}
                     layout
@@ -317,6 +335,11 @@ export function GalleryEditor({
                     {f.type === 'video' && (
                       <span className="absolute bottom-2 left-2 flex items-center gap-1 rounded-full bg-ink/70 px-2 py-0.5 text-[11px] font-medium text-paper backdrop-blur">
                         <Play className="size-2.5 fill-current" /> {formatClock(f.duration)}
+                      </span>
+                    )}
+                    {favorites.has(f.id) && (
+                      <span className="absolute top-2 right-2 grid size-7 place-items-center rounded-full bg-paper shadow group-hover:opacity-0" title="Favorita del cliente">
+                        <Heart className="size-3.5 fill-current" />
                       </span>
                     )}
                     {coverId === f.id && (

@@ -3,6 +3,7 @@ import { motion } from 'motion/react'
 import { ArrowRight, Building2, Check, Loader2, User, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { type ProfileKind, slugifyHandle } from '@/lib/model'
+import { hardNavigate } from '@/lib/nav'
 
 export function SignupForm({ initialHandle }: { initialHandle: string }) {
   const [kind, setKind] = useState<ProfileKind>('personal')
@@ -40,7 +41,7 @@ export function SignupForm({ initialHandle }: { initialHandle: string }) {
       body: JSON.stringify({ kind, displayName, handle, email, password }),
     })
     const data = await res.json()
-    if (res.ok) window.location.href = '/admin/perfil?nuevo=1'
+    if (res.ok) hardNavigate('/admin/perfil?nuevo=1')
     else {
       setError(data.error ?? 'No se pudo crear la cuenta')
       setLoading(false)

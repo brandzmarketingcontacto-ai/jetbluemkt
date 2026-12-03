@@ -17,7 +17,10 @@ type Data =
       files: GalleryFile[]
       studioName: string
       studioEmail: string
+      studioAvatar: string | null
+      studioWhatsapp: string
       ownerHandle: string
+      favorites: string[]
     }
 
 export function ClientGalleryPage() {
@@ -29,6 +32,10 @@ export function ClientGalleryPage() {
   if (data.locked) return <PinGate slug={slug} title={data.title} clientName={data.clientName} />
   return (
     <ClientGallery
+      slug={slug}
+      favorites={data.favorites}
+      studioAvatar={data.studioAvatar}
+      studioWhatsapp={data.studioWhatsapp}
       title={data.title}
       clientName={data.clientName}
       message={data.message || undefined}

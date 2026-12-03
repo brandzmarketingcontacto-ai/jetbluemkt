@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Calendar } from '@/components/Calendar'
 import { formatDateLong, formatTime } from '@/lib/dates'
 import { amountFor, enabledPayModes, findPackage, formatDuration, formatMoney, type PayMode, type PublicProfile } from '@/lib/model'
+import { hardNavigate } from '@/lib/nav'
 
 const STEPS = ['Paquete', 'Fecha', 'Datos', 'Pago']
 const ease = [0.16, 1, 0.3, 1] as const
@@ -95,7 +96,7 @@ export function BookingFlow({
         setSubmitting(false)
         return
       }
-      window.location.href = data.url
+      hardNavigate(data.url)
     } catch {
       setError('Sin conexión. Intenta de nuevo.')
       setSubmitting(false)

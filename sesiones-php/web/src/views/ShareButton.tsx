@@ -1,6 +1,7 @@
 
 import { Check, Share2 } from 'lucide-react'
 import { useState } from 'react'
+import { currentUrl } from '@/lib/nav'
 
 export function ShareButton({ title }: { title: string }) {
   const [copied, setCopied] = useState(false)
@@ -8,7 +9,7 @@ export function ShareButton({ title }: { title: string }) {
     <button
       type="button"
       onClick={async () => {
-        const url = window.location.href.split('?')[0]
+        const url = currentUrl().split('?')[0]
         if (navigator.share) {
           try {
             await navigator.share({ title, url })

@@ -4,6 +4,7 @@ import { usePathname } from 'next/navigation'
 import { motion } from 'motion/react'
 import { ArrowUpRight, LogOut } from 'lucide-react'
 import { initials } from '@/lib/model'
+import { hardNavigate } from '@/lib/nav'
 
 const tabs = [
   { href: '/admin', label: 'Agenda' },
@@ -39,7 +40,7 @@ export function AdminNav({ handle, displayName, isSuper }: { handle: string; dis
         <button
           onClick={async () => {
             await fetch('/api/auth/logout', { method: 'POST' })
-            window.location.href = '/entrar'
+            hardNavigate('/entrar')
           }}
           className="grid size-10 place-items-center rounded-full text-muted transition hover:bg-mist hover:text-ink"
           aria-label="Cerrar sesión"

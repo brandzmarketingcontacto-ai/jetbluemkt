@@ -4,3 +4,4 @@ dist
 api/config.php
 storage
 *.zip
+web/demo-public/demo

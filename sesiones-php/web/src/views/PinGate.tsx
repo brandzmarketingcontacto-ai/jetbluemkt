@@ -3,6 +3,7 @@ import { motion } from 'motion/react'
 import { ArrowRight, Loader2, Lock } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { Logo } from '@/components/Logo'
+import { hardReload } from '@/lib/nav'
 
 export function PinGate({ slug, title, clientName }: { slug: string; title: string; clientName: string }) {
   const [pin, setPin] = useState('')
@@ -19,7 +20,7 @@ export function PinGate({ slug, title, clientName }: { slug: string; title: stri
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ pin }),
     })
-    if (res.ok) window.location.reload()
+    if (res.ok) hardReload()
     else {
       setError(true)
       setPin('')

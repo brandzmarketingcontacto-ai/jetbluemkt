@@ -4,6 +4,7 @@ import { ArrowUpRight, Building2, Check, Copy, KeyRound, Loader2, Plus, Search, 
 import { useMemo, useState } from 'react'
 import { formatDateShort } from '@/lib/dates'
 import { initials, platform, slugifyHandle, type ProfileKind } from '@/lib/model'
+import { siteOrigin } from '@/lib/nav'
 
 export type UserRow = {
   id: string
@@ -295,7 +296,7 @@ function CreateUserModal({ onClose, onCreated }: { onClose: () => void; onCreate
 
 function CredentialsModal({ creds, onClose }: { creds: Credentials; onClose: () => void }) {
   const [copied, setCopied] = useState(false)
-  const origin = typeof window !== 'undefined' ? window.location.origin : ''
+  const origin = typeof window !== 'undefined' ? siteOrigin() : ''
   const text = `Tu cuenta en ${platform.domain}\nEntrar: ${origin}/entrar\nCorreo: ${creds.login}\nContraseña: ${creds.password}\nTu link: ${origin}${creds.link}`
   return (
     <Modal onClose={onClose}>

@@ -1,6 +1,7 @@
 
 import { ArrowRight, Loader2 } from 'lucide-react'
 import { useState } from 'react'
+import { hardNavigate } from '@/lib/nav'
 
 export function LoginForm() {
   const [email, setEmail] = useState('')
@@ -17,7 +18,7 @@ export function LoginForm() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ email, password }),
     })
-    if (res.ok) window.location.href = '/admin'
+    if (res.ok) hardNavigate('/admin')
     else {
       setError((await res.json()).error ?? 'No se pudo entrar')
       setLoading(false)

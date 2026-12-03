@@ -1,0 +1,540 @@
+/**
+ * Servidor simulado para la vista previa (demo). Replica la API PHP en el navegador
+ * con datos de ejemplo en memoria. Solo se incluye en la compilación de demo.
+ */
+import { addDays, absMinutes, isDateOpen, nowIn, toHHMM, toMin, weekday } from '@/lib/dates'
+import { amountFor, defaultServices, defaultSettings, enabledPayModes, findPackage, type PublicProfile } from '@/lib/model'
+import type { Booking, FileItem, Gallery } from '@/lib/types'
+import demoFiles from '../../demo-public/demo-files.json'
+
+type User = PublicProfile & { email: string; password: string; createdAt: string; suspended?: boolean; isSuper?: boolean }
+type Json = Record<string, unknown>
+
+const rid = (n = 10) => Array.from({ length: n }, () => '0123456789abcdefghijklmnopqrstuvwxyz'[Math.floor(Math.random() * 36)]).join('')
+const now = () => new Date().toISOString()
+const img = (p: string) => `demo/${p}`
+
+/* ───────────── Datos de ejemplo ───────────── */
+
+const ana: User = {
+  id: 'u0000000001',
+  handle: 'retratos-con-amor',
+  displayName: 'Retratos Con Amor',
+  kind: 'brand',
+  bio: 'Fotografía de retrato, XV años y bodas en Monterrey. Sesiones en estudio y exterior.',
+  city: 'Monterrey, NL',
+  contactEmail: 'hola@retratosconamor.mx',
+  phone: '+52 81 1234 5678',
+  instagram: '@retratosconamor',
+  whatsapp: '+52 81 1234 5678',
+  links: [
+    { label: 'Portafolio', url: 'https://retratosconamor.mx' },
+    { label: 'Bodas 2027', url: 'https://retratosconamor.mx/bodas' },
+    { label: 'TikTok', url: 'https://tiktok.com/@retratosconamor' },
+  ],
+  avatarKey: 'avatar.webp',
+  coverKey: 'cover.webp',
+  settings: { ...defaultSettings(), payOptions: { deposit: true, full: true, later: true } },
+  services: defaultServices(),
+  email: 'admin@sesiones.site',
+  password: 'demo',
+  createdAt: '2026-11-01T10:00:00.000Z',
+  isSuper: true,
+}
+
+const lumen: User = {
+  ...ana,
+  id: 'u0000000002',
+  handle: 'estudio-lumen',
+  displayName: 'Estudio Lumen',
+  bio: 'Video y foto para marcas.',
+  avatarKey: 'avatar-lumen.webp',
+  coverKey: undefined,
+  links: [],
+  email: 'hola@lumen.mx',
+  isSuper: false,
+  createdAt: '2026-11-20T10:00:00.000Z',
+}
+
+const users: User[] = [ana, lumen]
+let sessionUserId: string | null = ana.id
+
+const today = nowIn(ana.settings.timeZone).date
+function mkBooking(days: number, time: string, pkgId: string, client: string, status: Booking['status'], payMode: Booking['payMode'], paid: number): Booking {
+  const found = findPackage(ana.services, pkgId)!
+  const date = addDays(today, days)
+  return {
+    id: `${ana.id}-${date.replaceAll('-', '')}-${rid()}`,
+    userId: ana.id,
+    handle: ana.handle,
+    createdAt: now(),
+    serviceId: found.service.id,
+    serviceName: found.service.name,
+    packageId: found.pkg.id,
+    packageName: found.pkg.name,
+    date,
+    time,
+    durationMin: found.pkg.durationMin,
+    price: found.pkg.price,
+    currency: ana.settings.currency,
+    payMode,
+    amountDue: amountFor(payMode, found.pkg.price, ana.settings.depositPercent),
+    amountPaid: paid,
+    status,
+    client: { name: client, email: `${client.split(' ')[0].toLowerCase()}@correo.com`, phone: '+52 81 5555 0101', notes: '' },
+  }
+}
+
+const bookings: Booking[] = [
+  mkBooking(2, '11:00', 'foto-editorial', 'Daniela Garza', 'paid', 'deposit', 96000),
+  mkBooking(3, '16:00', 'video-historia', 'Marcos Treviño', 'confirmed', 'later', 0),
+  mkBooking(6, '10:00', 'foto-esencial', 'Sofía Leal', 'paid', 'full', 180000),
+  mkBooking(9, '12:30', 'video-reel', 'Andrea Villarreal', 'pending', 'deposit', 0),
+  mkBooking(-5, '17:00', 'foto-editorial', 'Lucía Cantú', 'completed', 'full', 320000),
+]
+
+const galleryFiles: FileItem[] = (demoFiles as { name: string; width: number; height: number; size: number }[]).map((f, i) => ({
+  id: `f${String(i).padStart(9, '0')}`,
+  key: img(f.name),
+  thumbKey: img(`t-${f.name.replace('.jpg', '')}.webp`),
+  name: f.name,
+  type: 'image',
+  mime: 'image/jpeg',
+  size: f.size,
+  width: f.width,
+  height: f.height,
+  uploadedAt: now(),
+}))
+
+const galleries: Gallery[] = [
+  {
+    id: 'g0000000001',
+    userId: ana.id,
+    slug: 'DanielaXmas26',
+    title: 'Daniela · Sesión de invierno',
+    clientName: 'Daniela Garza',
+    clientEmail: 'daniela@correo.com',
+    message: 'Gracias por esta tarde tan bonita. Elige tus favoritas con el corazón y descarga todo en alta resolución.',
+    bookingId: bookings[4].id,
+    published: true,
+    allowDownload: true,
+    coverId: galleryFiles[0].id,
+    createdAt: now(),
+    updatedAt: now(),
+    files: galleryFiles,
+    favorites: [galleryFiles[3].id, galleryFiles[7].id],
+  },
+]
+bookings[4].galleryId = galleries[0].id
+
+/* Archivos subidos en la demo: se guardan como blobs locales */
+const blobs = new Map<string, string>()
+const url = (key?: string | null) => (key ? blobs.get(key) ?? (key.startsWith('demo/') ? key : img(key)) : null)
+
+/* ───────────── Utilidades ───────────── */
+
+const me = () => users.find((u) => u.id === sessionUserId && !u.suspended) ?? null
+const pub = (u: User): PublicProfile => {
+  const { email: _e, password: _p, createdAt: _c, suspended: _s, isSuper: _i, ...rest } = u
+  void _e, void _p, void _c, void _s, void _i
+  return rest
+}
+const images = (u: User) => ({ avatarUrl: url(u.avatarKey), coverUrl: url(u.coverKey) })
+const byHandle = (h: string) => users.find((u) => u.handle === h.toLowerCase() && !u.suspended)
+
+function slots(u: User, date: string, duration: number) {
+  const s = u.settings
+  if (!isDateOpen(date, s)) return []
+  const hours = s.hours[weekday(date)]
+  if (!hours) return []
+  const [open, close] = hours.map(toMin)
+  const busy = bookings
+    .filter((b) => b.userId === u.id && b.date === date && ['paid', 'confirmed', 'completed', 'pending'].includes(b.status))
+    .map((b) => [toMin(b.time) - s.bufferMin, toMin(b.time) + b.durationMin + s.bufferMin] as const)
+  const n = nowIn(s.timeZone)
+  const earliest = absMinutes(n.date, n.minutes) + s.minLeadHours * 60
+  const out: string[] = []
+  for (let t = open; t + duration <= close; t += s.slotStepMin) {
+    if (absMinutes(date, t) < earliest) continue
+    if (busy.some(([a, b]) => t < b && t + duration > a)) continue
+    out.push(toHHMM(t))
+  }
+  return out
+}
+
+class HttpError extends Error {
+  constructor(public status: number, message: string) {
+    super(message)
+  }
+}
+const fail = (m: string, status = 400): never => {
+  throw new HttpError(status, m)
+}
+const needUser = () => me() ?? fail('No autorizado', 401)
+const needSuper = () => {
+  const u = me()
+  if (!u?.isSuper) fail('Solo super admin', 403)
+  return u!
+}
+const ownGallery = (id: string) => galleries.find((g) => g.id === id && g.userId === needUser().id) ?? fail('No encontrada', 404)
+
+/* ───────────── Rutas ───────────── */
+
+type Handler = (m: RegExpMatchArray, body: Json, q: URLSearchParams) => unknown
+const routes: [string, RegExp, Handler][] = []
+const route = (method: string, re: string, h: Handler) => routes.push([method, new RegExp(`^${re}$`), h])
+
+route('GET', '/health', () => ({ ok: true, database: { kind: 'demo' }, storage: { kind: 'demo' } }))
+route('GET', '/me', () => {
+  const u = me()
+  return u ? { user: { ...pub(u), email: u.email, isSuper: !!u.isSuper }, images: images(u) } : { user: null }
+})
+route('POST', '/auth/login', (_m, b) => {
+  const id = String(b.email ?? '').toLowerCase()
+  const u = users.find((x) => x.email === id || (id === 'admin' && x.isSuper))
+  if (!u) fail('Usuario o contraseña incorrectos', 401)
+  sessionUserId = u!.id
+  return { ok: true }
+})
+route('POST', '/auth/logout', () => {
+  sessionUserId = null
+  return { ok: true }
+})
+route('POST', '/auth/signup', (_m, b) => {
+  const handle = String(b.handle)
+  if (users.some((u) => u.handle === handle)) fail('Ese link ya está en uso.', 409)
+  const u: User = {
+    ...pub(lumen),
+    id: `u${rid()}`,
+    handle,
+    displayName: String(b.displayName),
+    kind: b.kind === 'brand' ? 'brand' : 'personal',
+    bio: '',
+    city: '',
+    links: [],
+    whatsapp: '',
+    avatarKey: undefined,
+    coverKey: undefined,
+    settings: defaultSettings(),
+    services: defaultServices(),
+    email: String(b.email),
+    password: '',
+    createdAt: now(),
+  }
+  users.push(u)
+  sessionUserId = u.id
+  return { ok: true }
+})
+route('GET', '/handles', (_m, _b, q) => {
+  const h = q.get('h') ?? ''
+  if (!/^[a-z0-9](?:[a-z0-9-]{1,28}[a-z0-9])$/.test(h)) return { available: false, reason: 'invalid' }
+  const taken = users.some((u) => u.handle === h && u.id !== me()?.id)
+  return { available: !taken, reason: taken ? 'taken' : null }
+})
+route('GET', '/profiles/([a-z0-9-]+)', (m) => {
+  const u = byHandle(m[1]) ?? fail('Perfil no encontrado', 404)
+  return { profile: pub(u), images: images(u) }
+})
+route('GET', '/availability', (_m, _b, q) => {
+  const u = byHandle(q.get('u') ?? '') ?? fail('Perfil no encontrado', 404)
+  const found = findPackage(u.services, q.get('package') ?? '') ?? fail('Paquete no encontrado')
+  return { slots: slots(u, q.get('date') ?? '', found.pkg.durationMin) }
+})
+route('POST', '/bookings', (_m, b) => {
+  const u = byHandle(String(b.handle)) ?? fail('Perfil no encontrado', 404)
+  const found = findPackage(u.services, String(b.packageId)) ?? fail('Paquete no encontrado')
+  const payMode = b.payMode as Booking['payMode']
+  if (!enabledPayModes(u.settings).includes(payMode)) fail('Esa opción de pago no está disponible.')
+  const date = String(b.date)
+  if (!slots(u, date, found.pkg.durationMin).includes(String(b.time))) fail('Ese horario acaba de ocuparse. Elige otro, por favor.', 409)
+  const amountDue = amountFor(payMode, found.pkg.price, u.settings.depositPercent)
+  const later = payMode === 'later' || amountDue === 0
+  const bk: Booking = {
+    id: `${u.id}-${date.replaceAll('-', '')}-${rid()}`,
+    userId: u.id,
+    handle: u.handle,
+    createdAt: now(),
+    serviceId: found.service.id,
+    serviceName: found.service.name,
+    packageId: found.pkg.id,
+    packageName: found.pkg.name,
+    date,
+    time: String(b.time),
+    durationMin: found.pkg.durationMin,
+    price: found.pkg.price,
+    currency: u.settings.currency,
+    payMode,
+    amountDue,
+    amountPaid: 0,
+    status: later ? 'confirmed' : 'pending',
+    client: b.client as Booking['client'],
+  }
+  bookings.push(bk)
+  return { id: bk.id, url: later ? `/${u.handle}/confirmado?b=${bk.id}` : `/pago-demo?b=${bk.id}` }
+})
+route('GET', '/bookings/([0-9a-z-]+)', (m) => {
+  const bk = bookings.find((x) => x.id === m[1]) ?? fail('No encontrada', 404)
+  const o = users.find((u) => u.id === bk.userId)!
+  return { booking: bk, owner: { handle: o.handle, displayName: o.displayName, timeZone: o.settings.timeZone, ...images(o) } }
+})
+route('POST', '/bookings/([0-9a-z-]+)/demo-pay', (m) => {
+  const bk = bookings.find((x) => x.id === m[1]) ?? fail('No encontrada', 404)
+  if (bk.status === 'pending') Object.assign(bk, { status: 'paid', amountPaid: bk.amountDue, paymentRef: `demo_${Date.now()}` })
+  return { ok: true }
+})
+
+/* Galería del cliente */
+route('GET', '/g/([0-9A-Za-z]+)', (m) => {
+  const g = galleries.find((x) => x.slug === m[1] && x.published) ?? fail('No encontrada', 404)
+  const o = users.find((u) => u.id === g.userId)!
+  return {
+    locked: false,
+    title: g.title,
+    clientName: g.clientName,
+    message: g.message ?? '',
+    date: g.createdAt,
+    coverId: g.coverId,
+    allowDownload: g.allowDownload,
+    favorites: g.favorites ?? [],
+    files: g.files.map((f) => ({ ...f, thumb: url(f.thumbKey) ?? (f.type === 'image' ? url(f.key) : null), src: url(f.key), download: g.allowDownload ? url(f.key) : null })),
+    studioName: o.displayName,
+    studioEmail: o.contactEmail,
+    studioAvatar: url(o.avatarKey),
+    studioWhatsapp: o.whatsapp,
+    ownerHandle: o.handle,
+  }
+})
+route('POST', '/g/([0-9A-Za-z]+)/unlock', () => ({ ok: true }))
+route('POST', '/g/([0-9A-Za-z]+)/favorite', (m, b) => {
+  const g = galleries.find((x) => x.slug === m[1]) ?? fail('No encontrada', 404)
+  const fav = new Set(g.favorites ?? [])
+  if (b.on) fav.add(String(b.fileId))
+  else fav.delete(String(b.fileId))
+  g.favorites = [...fav]
+  return { favorites: g.favorites }
+})
+
+/* Panel */
+route('GET', '/admin/bookings', () => {
+  const u = needUser()
+  return {
+    bookings: bookings.filter((b) => b.userId === u.id),
+    galleryCount: galleries.filter((g) => g.userId === u.id).length,
+    handle: u.handle,
+    currency: u.settings.currency,
+    timeZone: u.settings.timeZone,
+    depositPercent: u.settings.depositPercent,
+  }
+})
+route('PATCH', '/admin/bookings/([0-9a-z-]+)', (m, b) => {
+  const u = needUser()
+  const bk = bookings.find((x) => x.id === m[1] && x.userId === u.id) ?? fail('No encontrada', 404)
+  Object.assign(bk, b)
+  return { booking: bk }
+})
+route('GET', '/admin/galleries', () => {
+  const u = needUser()
+  return {
+    galleries: galleries
+      .filter((g) => g.userId === u.id)
+      .map((g) => {
+        const cover = g.files.find((f) => f.id === g.coverId) ?? g.files.find((f) => f.thumbKey)
+        return {
+          id: g.id,
+          slug: g.slug,
+          title: g.title,
+          clientName: g.clientName,
+          createdAt: g.createdAt,
+          published: g.published,
+          hasPin: !!g.pinHash,
+          photos: g.files.filter((f) => f.type === 'image').length,
+          videos: g.files.filter((f) => f.type === 'video').length,
+          coverUrl: cover ? url(cover.thumbKey ?? cover.key) : null,
+        }
+      }),
+  }
+})
+route('POST', '/admin/galleries', (_m, b) => {
+  const u = needUser()
+  const bk = b.bookingId ? bookings.find((x) => x.id === b.bookingId) : undefined
+  if (bk?.galleryId) return { id: bk.galleryId }
+  const g: Gallery = {
+    id: `g${rid()}`,
+    userId: u.id,
+    slug: rid(12),
+    title: String(b.title),
+    clientName: String(b.clientName),
+    clientEmail: (b.clientEmail as string) || null,
+    message: '',
+    bookingId: bk?.id ?? null,
+    published: true,
+    allowDownload: true,
+    createdAt: now(),
+    updatedAt: now(),
+    files: [],
+    favorites: [],
+  }
+  galleries.unshift(g)
+  if (bk) bk.galleryId = g.id
+  return { id: g.id }
+})
+route('GET', '/admin/galleries/(g[0-9a-z]+)', (m) => {
+  const g = ownGallery(m[1])
+  const bk = g.bookingId ? bookings.find((x) => x.id === g.bookingId) : null
+  const { files, pinHash, ...meta } = g
+  return {
+    gallery: { ...meta, hasPin: !!pinHash },
+    files: files.map((f) => ({ ...f, thumbUrl: url(f.thumbKey) ?? (f.type === 'image' ? url(f.key) : null) })),
+    bookingLabel: bk ? `${bk.serviceName} · ${bk.packageName} — ${bk.date}` : null,
+  }
+})
+route('PATCH', '/admin/galleries/(g[0-9a-z]+)', (m, b) => {
+  const g = ownGallery(m[1])
+  const { pin, ...rest } = b
+  Object.assign(g, rest)
+  if (pin !== undefined) g.pinHash = pin ? 'demo' : undefined
+  return { ok: true }
+})
+route('DELETE', '/admin/galleries/(g[0-9a-z]+)', (m) => {
+  const g = ownGallery(m[1])
+  galleries.splice(galleries.indexOf(g), 1)
+  return { ok: true }
+})
+route('POST', '/admin/galleries/(g[0-9a-z]+)/upload', (m, b) => {
+  const g = ownGallery(m[1])
+  const fileId = rid()
+  const key = `deliverables/${g.id}/${fileId}-${b.name}`
+  const res: Json = { fileId, key, uploadUrl: `/__demo_upload/${key}` }
+  if (b.withThumb) {
+    res.thumbKey = `deliverables/${g.id}/thumbs/${fileId}.webp`
+    res.thumbUploadUrl = `/__demo_upload/${res.thumbKey}`
+  }
+  return res
+})
+route('POST', '/admin/galleries/(g[0-9a-z]+)/files', (m, b) => {
+  const g = ownGallery(m[1])
+  const added = ((b.files as FileItem[]) ?? []).map((f) => ({ ...f, uploadedAt: now() }))
+  g.files.push(...added)
+  if (!g.coverId) g.coverId = g.files.find((f) => f.type === 'image')?.id
+  return { files: added }
+})
+route('DELETE', '/admin/galleries/(g[0-9a-z]+)/files', (m, _b, q) => {
+  const g = ownGallery(m[1])
+  g.files = g.files.filter((f) => f.id !== q.get('fileId'))
+  return { ok: true }
+})
+route('GET', '/admin/profile', () => {
+  const u = needUser()
+  return { profile: pub(u), images: images(u) }
+})
+route('PATCH', '/admin/profile', (_m, b) => {
+  const u = needUser()
+  Object.assign(u, b)
+  return { profile: pub(u), images: images(u) }
+})
+route('POST', '/admin/profile/image', (_m, b) => {
+  const u = needUser()
+  const key = `profiles/${u.id}/${b.kind}-${rid()}.webp`
+  return { key, uploadUrl: `/__demo_upload/${key}` }
+})
+
+/* Super admin */
+route('GET', '/super/users', () => {
+  needSuper()
+  return {
+    users: users.map((u) => ({
+      id: u.id,
+      handle: u.handle,
+      displayName: u.displayName,
+      kind: u.kind,
+      email: u.email,
+      createdAt: u.createdAt,
+      suspended: !!u.suspended,
+      isSuper: !!u.isSuper,
+      bookings: bookings.filter((b) => b.userId === u.id).length,
+      galleries: galleries.filter((g) => g.userId === u.id).length,
+    })),
+  }
+})
+route('POST', '/super/users', (_m, b) => {
+  needSuper()
+  if (users.some((u) => u.handle === b.handle)) fail('Ese link ya está en uso.', 409)
+  const u: User = { ...lumen, id: `u${rid()}`, handle: String(b.handle), displayName: String(b.displayName), kind: b.kind === 'brand' ? 'brand' : 'personal', email: String(b.email), createdAt: now(), avatarKey: undefined, isSuper: false }
+  users.push(u)
+  const password = (b.password as string) || rid(12)
+  return { user: { id: u.id, handle: u.handle, displayName: u.displayName, kind: u.kind, email: u.email, createdAt: u.createdAt }, password }
+})
+route('PATCH', '/super/users/(u[0-9a-z]+)', (m, b) => {
+  needSuper()
+  const u = users.find((x) => x.id === m[1]) ?? fail('No encontrado', 404)
+  u.suspended = !!b.suspended
+  return { ok: true }
+})
+route('POST', '/super/users/(u[0-9a-z]+)/password', () => {
+  needSuper()
+  return { password: rid(12) }
+})
+
+/* ───────────── Instalación ───────────── */
+
+const json = (data: unknown, status = 200) =>
+  new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json' } })
+
+export function installMockApi() {
+  const realFetch = window.fetch.bind(window)
+  window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+    const raw = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+    const u = new URL(raw, 'https://demo.local')
+    if (!u.pathname.startsWith('/api/')) return realFetch(input, init)
+    const method = (init?.method ?? 'GET').toUpperCase()
+    const path = u.pathname.slice(4)
+    let body: Json = {}
+    try {
+      body = init?.body ? JSON.parse(String(init.body)) : {}
+    } catch {
+      body = {}
+    }
+    await new Promise((r) => setTimeout(r, 120))
+    for (const [m, re, h] of routes) {
+      const match = path.match(re)
+      if (m === method && match) {
+        try {
+          return json(h(match, body, u.searchParams))
+        } catch (e) {
+          return e instanceof HttpError ? json({ error: e.message }, e.status) : json({ error: String(e) }, 500)
+        }
+      }
+    }
+    return json({ error: 'Ruta no encontrada' }, 404)
+  }
+
+  // Subidas: se simulan con progreso y quedan como blobs locales.
+  const open = XMLHttpRequest.prototype.open
+  const send = XMLHttpRequest.prototype.send
+  XMLHttpRequest.prototype.open = function (this: XMLHttpRequest & { __demo?: string }, method: string, target: string | URL, ...rest: unknown[]) {
+    const t = String(target)
+    if (t.startsWith('/__demo_upload/')) this.__demo = t.slice('/__demo_upload/'.length)
+    // @ts-expect-error firma variable de open
+    return open.call(this, method, t.startsWith('/__demo_upload/') ? 'data:,' : target, ...rest)
+  }
+  XMLHttpRequest.prototype.send = function (this: XMLHttpRequest & { __demo?: string }, data?: Document | XMLHttpRequestBodyInit | null) {
+    const key = this.__demo
+    if (!key) return send.call(this, data)
+    if (data instanceof Blob) blobs.set(key, URL.createObjectURL(data))
+    let p = 0
+    const tick = () => {
+      p = Math.min(1, p + 0.25)
+      const onp = this.upload.onprogress as ((e: { lengthComputable: boolean; loaded: number; total: number }) => void) | null
+      onp?.({ lengthComputable: true, loaded: p, total: 1 })
+      if (p < 1) setTimeout(tick, 120)
+      else {
+        Object.defineProperty(this, 'status', { value: 200 })
+        this.onload?.(new ProgressEvent('load') as ProgressEvent<EventTarget>)
+      }
+    }
+    setTimeout(tick, 80)
+  }
+}
+
+export const demoGallerySlug = galleries[0].slug
+export const demoHandle = ana.handle

@@ -389,7 +389,30 @@ route('GET', '/g/([0-9A-Za-z]{12})', function ($slug) {
         'title' => $g['title'], 'clientName' => $g['clientName'], 'message' => $g['message'] ?? '', 'date' => $g['createdAt'],
         'coverId' => $g['coverId'] ?? null, 'allowDownload' => !empty($g['allowDownload']), 'files' => $files,
         'studioName' => $owner['displayName'], 'studioEmail' => $owner['contactEmail'], 'ownerHandle' => $owner['handle'],
+        'studioAvatar' => profile_images($owner)['avatarUrl'], 'studioWhatsapp' => $owner['whatsapp'] ?? '',
+        'favorites' => array_values($g['favorites'] ?? []),
     ]);
+});
+
+/** El cliente marca o desmarca una foto como favorita (el fotógrafo la ve en su panel). */
+route('POST', '/g/([0-9A-Za-z]{12})/favorite', function ($slug) {
+    $g = get_gallery_by_slug($slug);
+    if (!$g || empty($g['published'])) fail('No encontrada', 404);
+    start_session();
+    if (!empty($g['pinHash']) && !in_array($slug, $_SESSION['galleries'] ?? [], true)) fail('Galería protegida', 401);
+    $b = body();
+    $fileId = (string)($b['fileId'] ?? '');
+    if (!in_array($fileId, array_column($g['files'], 'id'), true)) fail('Archivo no encontrado', 404);
+    $pdo = db();
+    $pdo->beginTransaction();
+    $row = q('SELECT data FROM galleries WHERE id = ? FOR UPDATE', [$g['id']])->fetch();
+    $g = dec($row['data']);
+    $fav = array_values(array_diff($g['favorites'] ?? [], [$fileId]));
+    if (!empty($b['on'])) $fav[] = $fileId;
+    $g['favorites'] = $fav;
+    q('UPDATE galleries SET data = ? WHERE id = ?', [enc($g), $g['id']]);
+    $pdo->commit();
+    json_out(['favorites' => $fav]);
 });
 
 route('POST', '/g/([0-9A-Za-z]{12})/unlock', function ($slug) {

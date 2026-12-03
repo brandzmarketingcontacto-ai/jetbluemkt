@@ -33,6 +33,7 @@ import {
 } from '@/lib/model'
 import { putWithProgress, resizeToWebp } from '@/lib/media'
 import { WhatsAppIcon } from '@/components/Icons'
+import { siteOrigin } from '@/lib/nav'
 
 const DAYS = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado']
 const DAY_ORDER = [1, 2, 3, 4, 5, 6, 0]
@@ -64,7 +65,7 @@ export function ProfileEditor({
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
   const s = p.settings
 
-  useEffect(() => setOrigin(window.location.origin), [])
+  useEffect(() => setOrigin(siteOrigin()), [])
 
   const dirty = useMemo(() => JSON.stringify(p) !== JSON.stringify(base) || saving === 'saved', [p, base, saving])
 

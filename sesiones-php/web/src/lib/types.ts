@@ -57,4 +57,6 @@ export type Gallery = {
   createdAt: string
   updatedAt: string
   files: FileItem[]
+  /** Fotos marcadas como favoritas por el cliente */
+  favorites?: string[]
 }

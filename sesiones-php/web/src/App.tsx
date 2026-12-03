@@ -1,5 +1,5 @@
 import { lazy, Suspense } from 'react'
-import { BrowserRouter, Route, Routes } from 'react-router'
+import { BrowserRouter, MemoryRouter, Route, Routes } from 'react-router'
 import { Loading, NotFound } from '@/components/Status'
 import { Entrar, Registro } from '@/pages/Auth'
 import { Confirmado, PagoDemo } from '@/pages/Booking'
@@ -16,9 +16,18 @@ const Perfil = lazy(() => admin().then((m) => ({ default: m.Perfil })))
 const Super = lazy(() => admin().then((m) => ({ default: m.Super })))
 const ClientGalleryPage = lazy(() => import('@/pages/ClientGalleryPage').then((m) => ({ default: m.ClientGalleryPage })))
 
+const DEMO = import.meta.env.VITE_DEMO === '1'
+const DemoShell = DEMO ? lazy(() => import('@/demo/DemoShell').then((m) => ({ default: m.DemoShell }))) : null
+
 export function App() {
+  const Router = DEMO ? MemoryRouter : BrowserRouter
   return (
-    <BrowserRouter>
+    <Router>
+      {DemoShell && (
+        <Suspense fallback={null}>
+          <DemoShell />
+        </Suspense>
+      )}
       <Suspense fallback={<Loading />}>
       <Routes>
         <Route path="/" element={<Home />} />
@@ -38,6 +47,6 @@ export function App() {
         <Route path="*" element={<NotFound />} />
       </Routes>
       </Suspense>
-    </BrowserRouter>
+    </Router>
   )
 }
