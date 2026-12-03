@@ -362,7 +362,14 @@ route('GET', '/bookings/([0-9a-z-]+)', function ($id) {
 route('POST', '/bookings/([0-9a-z-]+)/demo-pay', function ($id) {
     $b = get_booking($id);
     if (!$b) fail('Reserva no encontrada', 404);
-    if ($b['status'] === 'pending') update_booking($id, ['status' => 'paid', 'amountPaid' => $b['amountDue'], 'paymentRef' => 'demo_' . time()]);
+    if ($b['status'] === 'pending') {
+        $b = with_payments($b);
+        $b['payments'][] = ['id' => 'p' . rid(8), 'amount' => (int)$b['amountDue'], 'date' => gmdate('Y-m-d'), 'method' => 'en línea', 'note' => 'Pago al reservar'];
+        $b['amountPaid'] = booking_paid($b);
+        $b['status'] = 'paid';
+        $b['paymentRef'] = 'demo_' . time();
+        save_booking($b);
+    }
     json_out(['ok' => true]);
 });
 
@@ -434,7 +441,7 @@ route('GET', '/admin/bookings', function () {
     $u = require_user();
     $galleries = q('SELECT COUNT(*) AS n FROM galleries WHERE user_id = ?', [$u['id']])->fetch();
     json_out([
-        'bookings' => list_bookings($u['id']),
+        'bookings' => array_map('with_payments', list_bookings($u['id'])),
         'galleryCount' => (int)$galleries['n'],
         'handle' => $u['handle'], 'currency' => $u['settings']['currency'],
         'timeZone' => $u['settings']['timeZone'], 'depositPercent' => (int)$u['settings']['depositPercent'],
@@ -449,7 +456,55 @@ route('PATCH', '/admin/bookings/([0-9a-z-]+)', function ($id) {
     $patch = [];
     if (isset($in['status']) && in_array($in['status'], ['pending', 'confirmed', 'paid', 'completed', 'cancelled'], true)) $patch['status'] = $in['status'];
     if (isset($in['amountPaid'])) $patch['amountPaid'] = max(0, (int)$in['amountPaid']);
-    json_out(['booking' => update_booking($id, $patch)]);
+    json_out(['booking' => with_payments(update_booking($id, $patch))]);
+});
+
+/* Abonos: historial de pagos por reserva; amountPaid = suma de abonos. */
+function booking_paid(array $b): int
+{
+    if (!isset($b['payments'])) return (int)($b['amountPaid'] ?? 0);
+    return array_sum(array_map(fn($p) => (int)$p['amount'], $b['payments']));
+}
+
+function with_payments(array $b): array
+{
+    if (!isset($b['payments'])) {
+        $b['payments'] = [];
+        if (!empty($b['amountPaid'])) {
+            $b['payments'][] = ['id' => 'p' . rid(8), 'amount' => (int)$b['amountPaid'], 'date' => substr($b['createdAt'], 0, 10),
+                'method' => str_starts_with((string)($b['paymentRef'] ?? ''), 'demo_') ? 'en línea' : 'otro', 'note' => ''];
+        }
+    }
+    return $b;
+}
+
+route('POST', '/admin/bookings/([0-9a-z-]+)/payments', function ($id) {
+    $u = require_user();
+    $b = get_booking($id);
+    if (!$b || $b['userId'] !== $u['id']) fail('No encontrada', 404);
+    $in = body();
+    $amount = (int)round(((float)($in['amount'] ?? 0)) * 100);
+    if ($amount <= 0) fail('Escribe un monto mayor a cero.');
+    $method = in_array($in['method'] ?? '', ['efectivo', 'transferencia', 'tarjeta', 'en línea', 'otro'], true) ? $in['method'] : 'efectivo';
+    $date = preg_match('/^\d{4}-\d{2}-\d{2}$/', (string)($in['date'] ?? '')) ? $in['date'] : now_in($u['settings']['timeZone'])['date'];
+    $b = with_payments($b);
+    $b['payments'][] = ['id' => 'p' . rid(8), 'amount' => $amount, 'date' => $date, 'method' => $method, 'note' => str_in($in, 'note', 200)];
+    $b['amountPaid'] = booking_paid($b);
+    if (in_array($b['status'], ['pending', 'confirmed'], true)) $b['status'] = 'paid';
+    save_booking($b);
+    json_out(['booking' => $b]);
+});
+
+route('DELETE', '/admin/bookings/([0-9a-z-]+)/payments', function ($id) {
+    $u = require_user();
+    $b = get_booking($id);
+    if (!$b || $b['userId'] !== $u['id']) fail('No encontrada', 404);
+    $pid = (string)($_GET['pid'] ?? '');
+    $b = with_payments($b);
+    $b['payments'] = array_values(array_filter($b['payments'], fn($p) => $p['id'] !== $pid));
+    $b['amountPaid'] = booking_paid($b);
+    save_booking($b);
+    json_out(['booking' => $b]);
 });
 
 route('GET', '/admin/galleries', function () {

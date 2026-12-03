@@ -4,6 +4,14 @@ import type { PayMode } from './model'
 
 export type BookingStatus = 'pending' | 'confirmed' | 'paid' | 'completed' | 'cancelled'
 
+export type Payment = {
+  id: string
+  amount: number
+  date: string
+  method: 'efectivo' | 'transferencia' | 'tarjeta' | 'en línea' | 'otro'
+  note?: string
+}
+
 export type Booking = {
   id: string
   userId: string
@@ -24,6 +32,7 @@ export type Booking = {
   status: BookingStatus
   paymentRef?: string
   galleryId?: string | null
+  payments?: Payment[]
   client: { name: string; email?: string; phone?: string; notes?: string }
 }
 

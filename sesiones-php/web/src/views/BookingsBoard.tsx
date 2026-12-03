@@ -2,11 +2,12 @@
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { AnimatePresence, motion } from 'motion/react'
-import { ArrowUpRight, ChevronDown, FolderPlus, Loader2, Mail, Phone, Search } from 'lucide-react'
+import { ArrowUpRight, ChevronDown, FolderPlus, Loader2, Mail, Phone, Plus, Search, Trash2, Wallet, X } from 'lucide-react'
+import { WhatsAppIcon } from '@/components/Icons'
 import { useMemo, useState } from 'react'
-import type { Booking, BookingStatus } from '@/lib/types'
+import type { Booking, BookingStatus, Payment } from '@/lib/types'
 import { formatDateLong, formatTime, nowIn } from '@/lib/dates'
-import { formatDuration, formatMoney } from '@/lib/model'
+import { formatDuration, formatMoney, whatsappUrl } from '@/lib/model'
 
 const STATUS: Record<BookingStatus, { label: string; cls: string }> = {
   pending: { label: 'Pago pendiente', cls: 'bg-warn/10 text-warn' },
@@ -16,9 +17,13 @@ const STATUS: Record<BookingStatus, { label: string; cls: string }> = {
   cancelled: { label: 'Cancelada', cls: 'bg-fog text-muted line-through' },
 }
 
-type Filter = 'upcoming' | 'pending' | 'past' | 'cancelled'
+type Filter = 'upcoming' | 'debts' | 'pending' | 'past' | 'cancelled'
 
 const isActive = (b: Booking) => b.status === 'paid' || b.status === 'confirmed'
+const paidOf = (b: Booking) => (b.payments ? b.payments.reduce((s, p) => s + p.amount, 0) : b.amountPaid)
+const balanceOf = (b: Booking) => Math.max(0, b.price - paidOf(b))
+const owes = (b: Booking) => (isActive(b) || b.status === 'completed') && balanceOf(b) > 0
+const statusOf = (b: Booking) => (b.status === 'paid' && balanceOf(b) > 0 ? { label: 'Abonada', cls: 'border border-ink bg-mist text-ink' } : STATUS[b.status])
 
 export function BookingsBoard({
   initial,
@@ -42,6 +47,7 @@ export function BookingsBoard({
   const [query, setQuery] = useState('')
   const [open, setOpen] = useState<string | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
+  const [paying, setPaying] = useState<Booking | null>(null)
   const today = useMemo(() => nowIn(timeZone).date, [timeZone])
 
   const stats = useMemo(() => {
@@ -49,8 +55,9 @@ export function BookingsBoard({
     const active = bookings.filter((b) => isActive(b) || b.status === 'completed')
     return {
       upcoming: active.filter((b) => b.date >= today && isActive(b)).length,
-      collected: active.filter((b) => b.createdAt.slice(0, 7) === month).reduce((s, b) => s + b.amountPaid, 0),
-      outstanding: active.filter((b) => b.date >= today).reduce((s, b) => s + (b.price - b.amountPaid), 0),
+      collected: bookings.reduce((s, b) => s + (b.payments ?? []).filter((p) => p.date.slice(0, 7) === month).reduce((t, p) => t + p.amount, 0), 0),
+      outstanding: bookings.filter(owes).reduce((s, b) => s + balanceOf(b), 0),
+      debtors: bookings.filter(owes).length,
     }
   }, [bookings, today])
 
@@ -59,12 +66,13 @@ export function BookingsBoard({
     return bookings
       .filter((b) => {
         if (filter === 'upcoming') return b.date >= today && isActive(b)
+        if (filter === 'debts') return owes(b)
         if (filter === 'pending') return b.status === 'pending'
         if (filter === 'past') return (b.date < today && b.status !== 'cancelled' && b.status !== 'pending') || b.status === 'completed'
         return b.status === 'cancelled'
       })
       .filter((b) => !q || `${b.client.name} ${b.client.email} ${b.packageName} ${b.serviceName}`.toLowerCase().includes(q))
-      .sort((a, b) => (filter === 'upcoming' ? 1 : -1) * `${a.date}${a.time}`.localeCompare(`${b.date}${b.time}`))
+      .sort((a, b) => (filter === 'upcoming' || filter === 'debts' ? 1 : -1) * `${a.date}${a.time}`.localeCompare(`${b.date}${b.time}`))
   }, [bookings, filter, query, today])
 
   const groups = useMemo(() => {
@@ -105,8 +113,35 @@ export function BookingsBoard({
     else setBusy(null)
   }
 
+  async function addPayment(b: Booking, data: { amount: string; method: Payment['method']; date: string; note: string }) {
+    const res = await fetch(`/api/admin/bookings/${b.id}/payments`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(data),
+    })
+    const out = await res.json()
+    if (!res.ok) throw new Error(out.error ?? 'No se pudo registrar')
+    setBookings((all) => all.map((x) => (x.id === b.id ? out.booking : x)))
+  }
+
+  async function removePayment(b: Booking, pid: string) {
+    if (!confirm('¿Borrar este abono?')) return
+    const res = await fetch(`/api/admin/bookings/${b.id}/payments?pid=${pid}`, { method: 'DELETE' })
+    if (res.ok) {
+      const { booking } = await res.json()
+      setBookings((all) => all.map((x) => (x.id === b.id ? booking : x)))
+    }
+  }
+
+  const reminder = (b: Booking) =>
+    whatsappUrl(
+      b.client.phone ?? '',
+      `Hola ${b.client.name.split(' ')[0]}, te comparto el saldo de tu sesión ${b.serviceName} (${b.packageName}) del ${formatDateLong(b.date).toLowerCase()}: ${formatMoneyC(balanceOf(b))}. ¡Gracias!`,
+    )
+
   const filters: [Filter, string, number][] = [
     ['upcoming', 'Próximas', bookings.filter((b) => b.date >= today && isActive(b)).length],
+    ['debts', 'Te deben', stats.debtors],
     ['pending', 'Pago pendiente', bookings.filter((b) => b.status === 'pending').length],
     ['past', 'Historial', 0],
     ['cancelled', 'Canceladas', 0],
@@ -127,7 +162,7 @@ export function BookingsBoard({
       <div className="mt-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat label="Próximas sesiones" value={String(stats.upcoming)} dark />
         <Stat label="Cobrado este mes" value={formatMoneyC(stats.collected)} />
-        <Stat label="Por cobrar" value={formatMoneyC(stats.outstanding)} />
+        <Stat label={`Te deben · ${stats.debtors} ${stats.debtors === 1 ? 'cliente' : 'clientes'}`} value={formatMoneyC(stats.outstanding)} onClick={() => setFilter('debts')} active={filter === 'debts'} />
         <Stat label="Entregas creadas" value={String(galleryCount)} href="/admin/entregas" />
       </div>
 
@@ -153,6 +188,19 @@ export function BookingsBoard({
           <input className="input h-10 rounded-full pl-10 text-sm" placeholder="Buscar cliente o paquete" value={query} onChange={(e) => setQuery(e.target.value)} />
         </label>
       </div>
+
+      {filter === 'debts' && stats.debtors > 0 && (
+        <div className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-3xl bg-ink px-6 py-5 text-paper">
+          <div className="flex items-center gap-3">
+            <Wallet className="size-5" />
+            <p>
+              <span className="text-2xl font-semibold tracking-tight">{formatMoneyC(stats.outstanding)}</span>
+              <span className="ml-2 text-sm text-paper/60">pendientes de {stats.debtors} {stats.debtors === 1 ? 'cliente' : 'clientes'}</span>
+            </p>
+          </div>
+          <p className="text-xs text-paper/60">Registra abonos y manda recordatorios por WhatsApp desde cada sesión.</p>
+        </div>
+      )}
 
       <div className="mt-6 space-y-8">
         {groups.length === 0 && (
@@ -187,11 +235,15 @@ export function BookingsBoard({
                         </p>
                       </div>
                       <div className="hidden text-right sm:block">
-                        <p className="text-sm font-medium">{formatMoneyC(b.amountPaid)} <span className="text-muted">/ {formatMoneyC(b.price)}</span></p>
-                        <p className="text-xs text-muted">{b.payMode === 'full' ? 'Pago total' : b.payMode === 'deposit' ? `Anticipo ${depositPercent}%` : 'Sin pago en línea'}</p>
+                        <p className="text-sm font-medium tabular-nums">{formatMoneyC(paidOf(b))} <span className="text-muted">/ {formatMoneyC(b.price)}</span></p>
+                        {owes(b) ? (
+                          <p className="text-xs font-medium text-warn">Debe {formatMoneyC(balanceOf(b))}</p>
+                        ) : (
+                          <p className="text-xs text-muted">{paidOf(b) >= b.price ? 'Liquidado' : b.payMode === 'deposit' ? `Anticipo ${depositPercent}%` : 'Sin pago en línea'}</p>
+                        )}
                       </div>
-                      <span className={`hidden rounded-full px-2.5 py-1 text-[11px] font-medium md:inline ${STATUS[b.status].cls}`}>
-                        {STATUS[b.status].label}
+                      <span className={`hidden rounded-full px-2.5 py-1 text-[11px] font-medium md:inline ${statusOf(b).cls}`}>
+                        {statusOf(b).label}
                       </span>
                       <ChevronDown className={`size-4 shrink-0 text-subtle transition-transform ${isOpen ? 'rotate-180' : ''}`} />
                     </button>
@@ -206,12 +258,41 @@ export function BookingsBoard({
                         >
                           <div className="grid gap-5 border-t border-line bg-mist/40 px-5 py-5 md:grid-cols-[1fr_auto]">
                             <div className="space-y-2 text-sm">
-                              <span className={`mb-1 inline-block rounded-full px-2.5 py-1 text-[11px] font-medium md:hidden ${STATUS[b.status].cls}`}>
-                                {STATUS[b.status].label}
+                              <span className={`mb-1 inline-block rounded-full px-2.5 py-1 text-[11px] font-medium md:hidden ${statusOf(b).cls}`}>
+                                {statusOf(b).label}
                               </span>
                               <a href={`mailto:${b.client.email}`} className="flex items-center gap-2 hover:underline"><Mail className="size-4 text-muted" />{b.client.email}</a>
                               <a href={`tel:${b.client.phone}`} className="flex items-center gap-2 hover:underline"><Phone className="size-4 text-muted" />{b.client.phone}</a>
                               {b.client.notes && <p className="max-w-xl rounded-2xl bg-paper p-3 text-muted">{b.client.notes}</p>}
+                              <div className="max-w-md rounded-2xl border border-line bg-paper p-3">
+                                <div className="flex items-center justify-between">
+                                  <p className="text-xs font-semibold tracking-wide text-muted uppercase">Abonos</p>
+                                  <p className="text-xs tabular-nums">
+                                    {formatMoneyC(paidOf(b))} de {formatMoneyC(b.price)}
+                                    {balanceOf(b) > 0 && <span className="ml-1 font-medium text-warn">· debe {formatMoneyC(balanceOf(b))}</span>}
+                                  </p>
+                                </div>
+                                <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-fog">
+                                  <div className="h-full rounded-full bg-ink" style={{ width: `${Math.min(100, (paidOf(b) / Math.max(1, b.price)) * 100)}%` }} />
+                                </div>
+                                {(b.payments ?? []).length > 0 && (
+                                  <ul className="mt-3 space-y-1.5">
+                                    {(b.payments ?? []).map((p) => (
+                                      <li key={p.id} className="group flex items-center justify-between gap-2 text-xs">
+                                        <span className="text-muted">
+                                          {formatDateLong(p.date)} · {p.method}{p.note ? ` · ${p.note}` : ''}
+                                        </span>
+                                        <span className="flex items-center gap-1 font-medium tabular-nums">
+                                          +{formatMoneyC(p.amount)}
+                                          <button onClick={() => removePayment(b, p.id)} className="grid size-6 place-items-center rounded-full text-subtle opacity-0 transition group-hover:opacity-100 hover:text-bad" aria-label="Borrar abono">
+                                            <Trash2 className="size-3" />
+                                          </button>
+                                        </span>
+                                      </li>
+                                    ))}
+                                  </ul>
+                                )}
+                              </div>
                               <p className="font-mono text-xs text-subtle">
                                 Ref. {b.id.slice(-8).toUpperCase()}{b.paymentRef ? ` · ${b.paymentRef}` : ''}
                               </p>
@@ -223,13 +304,15 @@ export function BookingsBoard({
                                   <FolderPlus className="size-4" /> {b.galleryId ? 'Ver entrega' : 'Crear entrega'}
                                 </button>
                               )}
-                              {b.status === 'pending' && (
-                                <button onClick={() => patch(b, { status: 'paid', amountPaid: b.amountDue })} className="btn-ghost btn-sm">Marcar pagada</button>
-                              )}
-                              {isActive(b) && b.amountPaid < b.price && (
-                                <button onClick={() => patch(b, { amountPaid: b.price, status: 'paid' })} className="btn-ghost btn-sm">
-                                  {b.amountPaid ? 'Registrar saldo' : 'Registrar pago'}
+                              {b.status !== 'cancelled' && balanceOf(b) > 0 && (
+                                <button onClick={() => setPaying(b)} className="btn-ghost btn-sm">
+                                  <Plus className="size-4" /> Registrar abono
                                 </button>
+                              )}
+                              {b.status !== 'cancelled' && balanceOf(b) > 0 && reminder(b) && (
+                                <a href={reminder(b)!} target="_blank" rel="noreferrer" className="btn-ghost btn-sm">
+                                  <WhatsAppIcon className="size-4" /> Recordar saldo
+                                </a>
                               )}
                               {isActive(b) && (
                                 <button onClick={() => patch(b, { status: 'completed' })} className="btn-ghost btn-sm">Completar</button>
@@ -254,16 +337,121 @@ export function BookingsBoard({
           </section>
         ))}
       </div>
+
+      <AnimatePresence>
+        {paying && (
+          <PaymentModal
+            booking={paying}
+            balance={balanceOf(paying)}
+            today={today}
+            money={formatMoneyC}
+            onClose={() => setPaying(null)}
+            onSave={async (data) => {
+              await addPayment(paying, data)
+              setPaying(null)
+            }}
+          />
+        )}
+      </AnimatePresence>
     </div>
   )
 }
 
-function Stat({ label, value, dark, href }: { label: string; value: string; dark?: boolean; href?: string }) {
+function PaymentModal({
+  booking,
+  balance,
+  today,
+  money,
+  onClose,
+  onSave,
+}: {
+  booking: Booking
+  balance: number
+  today: string
+  money: (c: number) => string
+  onClose: () => void
+  onSave: (d: { amount: string; method: Payment['method']; date: string; note: string }) => Promise<void>
+}) {
+  const [form, setForm] = useState({ amount: String(balance / 100), method: 'transferencia' as Payment['method'], date: today, note: '' })
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  return (
+    <motion.div
+      className="fixed inset-0 z-50 grid place-items-end bg-ink/30 p-3 backdrop-blur-sm sm:place-items-center"
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      onClick={onClose}
+    >
+      <motion.form
+        onClick={(e) => e.stopPropagation()}
+        onSubmit={async (e) => {
+          e.preventDefault()
+          setSaving(true)
+          setError(null)
+          try {
+            await onSave(form)
+          } catch (err) {
+            setError((err as Error).message)
+            setSaving(false)
+          }
+        }}
+        initial={{ y: 40, opacity: 0 }}
+        animate={{ y: 0, opacity: 1 }}
+        exit={{ y: 20, opacity: 0 }}
+        transition={{ type: 'spring', bounce: 0.15, duration: 0.5 }}
+        className="w-full max-w-md rounded-[28px] bg-paper p-6 shadow-2xl"
+      >
+        <div className="flex items-center justify-between">
+          <div>
+            <h2 className="text-xl font-semibold tracking-tight">Registrar abono</h2>
+            <p className="text-sm text-muted">
+              {booking.client.name} · saldo {money(balance)}
+            </p>
+          </div>
+          <button type="button" onClick={onClose} className="grid size-9 place-items-center rounded-full hover:bg-mist" aria-label="Cerrar">
+            <X className="size-4" />
+          </button>
+        </div>
+        <div className="mt-5 grid grid-cols-2 gap-3">
+          <div className="col-span-2">
+            <label className="label" htmlFor="pay-amount">Monto</label>
+            <input id="pay-amount" className="input text-lg font-semibold tabular-nums" inputMode="decimal" value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value.replace(/[^\d.]/g, '') })} autoFocus />
+          </div>
+          <div>
+            <label className="label" htmlFor="pay-method">Método</label>
+            <select id="pay-method" className="input" value={form.method} onChange={(e) => setForm({ ...form, method: e.target.value as Payment['method'] })}>
+              <option value="transferencia">Transferencia</option>
+              <option value="efectivo">Efectivo</option>
+              <option value="tarjeta">Tarjeta</option>
+              <option value="otro">Otro</option>
+            </select>
+          </div>
+          <div>
+            <label className="label" htmlFor="pay-date">Fecha</label>
+            <input id="pay-date" type="date" className="input" value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })} />
+          </div>
+          <div className="col-span-2">
+            <label className="label" htmlFor="pay-note">Nota <span className="text-subtle">(opcional)</span></label>
+            <input id="pay-note" className="input" placeholder="Segundo abono, referencia…" value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} />
+          </div>
+        </div>
+        {error && <p className="mt-3 text-sm text-bad">{error}</p>}
+        <button className="btn-primary mt-6 h-12 w-full" disabled={saving || !Number(form.amount)}>
+          {saving ? <Loader2 className="size-4 animate-spin" /> : 'Guardar abono'}
+        </button>
+      </motion.form>
+    </motion.div>
+  )
+}
+
+function Stat({ label, value, dark, href, onClick, active }: { label: string; value: string; dark?: boolean; href?: string; onClick?: () => void; active?: boolean }) {
   const inner = (
-    <div className={`h-full rounded-3xl p-5 transition ${dark ? 'bg-ink text-paper' : 'border border-line bg-paper hover:border-ink/40'}`}>
+    <div className={`h-full rounded-3xl p-5 text-left transition ${dark ? 'bg-ink text-paper' : `border bg-paper hover:border-ink/40 ${active ? 'border-ink' : 'border-line'}`}`}>
       <p className={`text-xs ${dark ? 'text-paper/60' : 'text-muted'}`}>{label}</p>
       <p className="mt-6 text-2xl font-semibold tracking-tight sm:text-3xl">{value}</p>
     </div>
   )
+  if (onClick) return <button onClick={onClick} className="h-full">{inner}</button>
   return href ? <Link href={href}>{inner}</Link> : inner
 }

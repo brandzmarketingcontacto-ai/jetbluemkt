@@ -18,7 +18,15 @@ export default defineConfig(({ mode }) => {
         'next/navigation': path.resolve(__dirname, 'src/shims/navigation.ts'),
       },
     },
-    build: { outDir: demo ? '../dist/demo' : '../dist/public_html', emptyOutDir: true, assetsDir: 'assets' },
+    build: {
+      outDir: demo ? '../dist/demo' : '../dist/public_html',
+      emptyOutDir: true,
+      assetsDir: 'assets',
+      // En la demo los nombres son fijos para que cada publicación reemplace los mismos archivos.
+      rollupOptions: demo
+        ? { output: { entryFileNames: 'assets/[name].js', chunkFileNames: 'assets/[name].js', assetFileNames: 'assets/[name][extname]' } }
+        : undefined,
+    },
     server: { proxy: { '/api': 'http://localhost:8080' } },
   }
 })

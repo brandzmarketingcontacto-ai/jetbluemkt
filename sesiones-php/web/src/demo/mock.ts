@@ -80,6 +80,7 @@ function mkBooking(days: number, time: string, pkgId: string, client: string, st
     payMode,
     amountDue: amountFor(payMode, found.pkg.price, ana.settings.depositPercent),
     amountPaid: paid,
+    payments: paid ? [{ id: `p${rid(8)}`, amount: paid, date: addDays(today, Math.min(days, 0) - 7), method: 'transferencia', note: 'Anticipo' }] : [],
     status,
     client: { name: client, email: `${client.split(' ')[0].toLowerCase()}@correo.com`, phone: '+52 81 5555 0101', notes: '' },
   }
@@ -279,7 +280,10 @@ route('GET', '/bookings/([0-9a-z-]+)', (m) => {
 })
 route('POST', '/bookings/([0-9a-z-]+)/demo-pay', (m) => {
   const bk = bookings.find((x) => x.id === m[1]) ?? fail('No encontrada', 404)
-  if (bk.status === 'pending') Object.assign(bk, { status: 'paid', amountPaid: bk.amountDue, paymentRef: `demo_${Date.now()}` })
+  if (bk.status === 'pending') {
+    bk.payments = [...(bk.payments ?? []), { id: `p${rid(8)}`, amount: bk.amountDue, date: today, method: 'en línea', note: 'Pago al reservar' }]
+    Object.assign(bk, { status: 'paid', amountPaid: sumPaid(bk), paymentRef: `demo_${Date.now()}` })
+  }
   return { ok: true }
 })
 
@@ -332,6 +336,25 @@ route('PATCH', '/admin/bookings/([0-9a-z-]+)', (m, b) => {
   Object.assign(bk, b)
   return { booking: bk }
 })
+const sumPaid = (b: Booking) => (b.payments ?? []).reduce((s, p) => s + p.amount, 0)
+route('POST', '/admin/bookings/([0-9a-z-]+)/payments', (m, b) => {
+  const u = needUser()
+  const bk = bookings.find((x) => x.id === m[1] && x.userId === u.id) ?? fail('No encontrada', 404)
+  const amount = Math.round(Number(b.amount) * 100)
+  if (!(amount > 0)) fail('Escribe un monto mayor a cero.')
+  bk.payments = [...(bk.payments ?? []), { id: `p${rid(8)}`, amount, date: String(b.date), method: b.method as 'efectivo', note: String(b.note ?? '') }]
+  bk.amountPaid = sumPaid(bk)
+  if (bk.status === 'pending' || bk.status === 'confirmed') bk.status = 'paid'
+  return { booking: bk }
+})
+route('DELETE', '/admin/bookings/([0-9a-z-]+)/payments', (m, _b, q) => {
+  const u = needUser()
+  const bk = bookings.find((x) => x.id === m[1] && x.userId === u.id) ?? fail('No encontrada', 404)
+  bk.payments = (bk.payments ?? []).filter((p) => p.id !== q.get('pid'))
+  bk.amountPaid = sumPaid(bk)
+  return { booking: bk }
+})
+
 route('GET', '/admin/galleries', () => {
   const u = needUser()
   return {
