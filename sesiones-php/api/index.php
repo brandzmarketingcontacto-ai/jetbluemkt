@@ -11,6 +11,7 @@ require __DIR__ . '/lib/core.php';
 require __DIR__ . '/lib/storage.php';
 require __DIR__ . '/lib/data.php';
 require __DIR__ . '/lib/payments.php';
+require __DIR__ . '/lib/push.php';
 
 set_exception_handler(function (Throwable $e) {
     error_log('[sesiones] ' . $e->getMessage() . ' @ ' . $e->getFile() . ':' . $e->getLine());
@@ -42,6 +43,13 @@ function sa(): array { return config()['superadmin'] ?? []; }
 function is_super(?array $u): bool
 {
     return $u && !empty(sa()['password']) && strtolower($u['email']) === strtolower(sa()['email'] ?? '');
+}
+
+function date_label(string $date): string
+{
+    $m = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+    [$y, $mo, $d] = array_map('intval', explode('-', $date));
+    return "$d {$m[$mo - 1]}";
 }
 
 /** Plan efectivo: el super admin no tiene límites. */
@@ -410,6 +418,8 @@ route('POST', '/bookings', function () {
             fail('Ese horario acaba de ocuparse. Elige otro, por favor.', 409);
         }
         save_booking($booking);
+        $when = date_label($booking['date']) . ' · ' . $booking['time'];
+        notify($u['id'], 'booking', 'Nueva reserva: ' . $client['name'], "{$service['name']} · {$pkg['name']} — $when", '/admin');
     } finally {
         q('SELECT RELEASE_LOCK(?)', [$lock]);
     }
@@ -512,6 +522,11 @@ route('GET', '/g/([0-9A-Za-z]{12})', function ($slug) {
         } catch (Throwable $e) {
             error_log('[sesiones] confirm galería: ' . $e->getMessage());
         }
+    }
+    if (empty($g['firstViewedAt']) && !(current_user()['id'] ?? null)) {
+        $g['firstViewedAt'] = now_iso();
+        save_gallery($g);
+        notify($g['userId'], 'gallery', "{$g['clientName']} abrió su galería", $g['title'], "/admin/entregas/{$g['id']}");
     }
     $balance = $booking ? max(0, (int)$booking['price'] - booking_paid($booking)) : 0;
     $locked = !empty($g['lockUntilPaid']) && $balance > 0;
@@ -767,6 +782,7 @@ route('POST', '/contracts/([A-Za-z0-9]+)/sign', function ($token) {
     $b['contract'] += ['signedAt' => now_iso(), 'signerName' => $name, 'signature' => $sig,
         'signerIp' => $_SERVER['HTTP_X_FORWARDED_FOR'] ?? $_SERVER['REMOTE_ADDR'] ?? ''];
     save_booking($b);
+    notify($b['userId'], 'contract', "Contrato firmado: $name", "{$b['serviceName']} · " . date_label($b['date']), '/admin');
     json_out(['ok' => true, 'signedAt' => $b['contract']['signedAt']]);
 });
 
@@ -942,6 +958,79 @@ route('DELETE', '/admin/galleries/(g[0-9a-z]{10})/files', function ($id) {
     json_out(['ok' => true]);
 });
 
+/* Avisos */
+route('GET', '/admin/notifications', function () {
+    $u = require_user();
+    $rows = q('SELECT id, type, title, body, url, read_at, created_at FROM notifications WHERE user_id = ? ORDER BY id DESC LIMIT 40', [$u['id']])->fetchAll();
+    $unread = (int)q('SELECT COUNT(*) AS n FROM notifications WHERE user_id = ? AND read_at IS NULL', [$u['id']])->fetch()['n'];
+    json_out(['notifications' => array_map(fn($r) => [
+        'id' => (int)$r['id'], 'type' => $r['type'], 'title' => $r['title'], 'body' => $r['body'], 'url' => $r['url'],
+        'read' => $r['read_at'] !== null, 'createdAt' => str_replace(' ', 'T', $r['created_at']) . 'Z',
+    ], $rows), 'unread' => $unread, 'pushDevices' => (int)q('SELECT COUNT(*) AS n FROM push_subscriptions WHERE user_id = ?', [$u['id']])->fetch()['n']]);
+});
+
+route('POST', '/admin/notifications/read', function () {
+    $u = require_user();
+    q('UPDATE notifications SET read_at = ? WHERE user_id = ? AND read_at IS NULL', [sql_date(now_iso()), $u['id']]);
+    json_out(['ok' => true]);
+});
+
+route('GET', '/push/key', fn() => json_out(['key' => vapid_keys()[1]]));
+
+route('POST', '/admin/push/subscribe', function () {
+    $u = require_user();
+    $in = body();
+    $endpoint = (string)($in['endpoint'] ?? '');
+    $keys = (array)($in['keys'] ?? []);
+    if (!preg_match('#^https://#', $endpoint) || empty($keys['p256dh']) || empty($keys['auth'])) fail('Suscripción inválida');
+    q('INSERT INTO push_subscriptions (user_id, endpoint, p256dh, auth, created_at) VALUES (?, ?, ?, ?, ?)
+       ON DUPLICATE KEY UPDATE user_id = VALUES(user_id), p256dh = VALUES(p256dh), auth = VALUES(auth)',
+        [$u['id'], mb_substr($endpoint, 0, 600), (string)$keys['p256dh'], (string)$keys['auth'], sql_date(now_iso())]);
+    notify($u['id'], 'push', 'Avisos activados en este dispositivo', 'Aquí te avisaremos de reservas, pagos y contratos.', '/admin');
+    json_out(['ok' => true]);
+});
+
+route('DELETE', '/admin/push/subscribe', function () {
+    $u = require_user();
+    q('DELETE FROM push_subscriptions WHERE user_id = ? AND endpoint = ?', [$u['id'], (string)(body()['endpoint'] ?? '')]);
+    json_out(['ok' => true]);
+});
+
+/**
+ * Recordatorios automáticos. Configurar en hPanel → Avanzado → Cron Jobs, cada hora:
+ *   curl -s "https://sesiones.site/api/cron?key=LA_CLAVE"   (la clave se ve en el panel Super)
+ */
+function cron_key(): string { return substr(hmac_sign('cron'), 0, 24); }
+
+route('GET', '/cron', function () {
+    if (!hash_equals(cron_key(), (string)($_GET['key'] ?? ''))) fail('Clave inválida', 403);
+    $sent = ['tomorrow' => 0, 'overdue' => 0, 'clientEmails' => 0];
+    foreach (q('SELECT data FROM users')->fetchAll() as $r) {
+        $u = dec($r['data']);
+        if (!empty($u['suspended'])) continue;
+        $today = now_in($u['settings']['timeZone'] ?? 'America/Mexico_City')['date'];
+        $tomorrow = add_days($today, 1);
+        foreach (list_bookings($u['id']) as $b) {
+            if (!in_array($b['status'], ['paid', 'confirmed'], true)) continue;
+            $balance = max(0, (int)$b['price'] - booking_paid($b));
+            if ($b['date'] === $tomorrow && empty($b['remindedAt'])) {
+                $b['remindedAt'] = now_iso();
+                save_booking($b);
+                notify($u['id'], 'reminder', "Mañana: {$b['client']['name']} a las {$b['time']}", "{$b['serviceName']} · {$b['packageName']}" . ($balance ? ' · saldo $' . number_format($balance / 100) : ''), '/admin');
+                $sent['tomorrow']++;
+                if (function_exists('mail_client_reminder') && mail_client_reminder($u, $b, $balance)) $sent['clientEmails']++;
+            }
+            if ($b['date'] < $today && $balance > 0 && (empty($b['overdueAt']) || strtotime($b['overdueAt']) < time() - 7 * 86400)) {
+                $b['overdueAt'] = now_iso();
+                save_booking($b);
+                notify($u['id'], 'overdue', "{$b['client']['name']} te debe $" . number_format($balance / 100), "{$b['serviceName']} del " . date_label($b['date']), '/admin');
+                $sent['overdue']++;
+            }
+        }
+    }
+    json_out(['ok' => true, 'sent' => $sent]);
+});
+
 route('GET', '/admin/payments', function () {
     $u = require_user();
     json_out(['connected' => !empty($u['stripe']['secret']), 'hint' => $u['stripe']['hint'] ?? null, 'mode' => $u['stripe']['mode'] ?? null, 'demo' => demo_payments()]);
@@ -1007,7 +1096,7 @@ route('GET', '/super/users', function () {
             'plan' => plan_for($u), 'usageBytes' => storage_used($u['id']),
         ];
     }
-    json_out(['users' => $rows, 'plans' => plans()]);
+    json_out(['users' => $rows, 'plans' => plans(), 'cronUrl' => app_url() . '/api/cron?key=' . cron_key()]);
 });
 
 route('POST', '/super/users', function () {

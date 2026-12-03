@@ -100,6 +100,10 @@ function record_online_payment(array $b, int $amount, string $ref, string $note)
     if ($b['status'] === 'pending' || $b['status'] === 'confirmed') $b['status'] = 'paid';
     $b['paymentRef'] = $ref;
     save_booking($b);
+    if (function_exists('notify')) {
+        $money = '$' . number_format($amount / 100, 0) . ' ' . strtoupper($b['currency']);
+        notify($b['userId'], 'payment', "Pago recibido: $money", "{$b['client']['name']} · $note", '/admin');
+    }
     return $b;
 }
 

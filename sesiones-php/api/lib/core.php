@@ -97,6 +97,31 @@ function migrate(PDO $pdo): void
         created_at DATETIME NOT NULL,
         INDEX idx_bookings_user_date (user_id, date)
     ) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+    $pdo->exec("CREATE TABLE IF NOT EXISTS app_settings (
+        k VARCHAR(64) PRIMARY KEY,
+        v LONGTEXT NOT NULL
+    ) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+    $pdo->exec("CREATE TABLE IF NOT EXISTS notifications (
+        id BIGINT AUTO_INCREMENT PRIMARY KEY,
+        user_id VARCHAR(16) NOT NULL,
+        type VARCHAR(32) NOT NULL,
+        title VARCHAR(200) NOT NULL,
+        body VARCHAR(500) NOT NULL DEFAULT '',
+        url VARCHAR(300) NOT NULL DEFAULT '/admin',
+        read_at DATETIME NULL,
+        created_at DATETIME NOT NULL,
+        INDEX idx_notifications_user (user_id, id)
+    ) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+    $pdo->exec("CREATE TABLE IF NOT EXISTS push_subscriptions (
+        id BIGINT AUTO_INCREMENT PRIMARY KEY,
+        user_id VARCHAR(16) NOT NULL,
+        endpoint VARCHAR(600) NOT NULL,
+        p256dh VARCHAR(200) NOT NULL,
+        auth VARCHAR(100) NOT NULL,
+        created_at DATETIME NOT NULL,
+        UNIQUE KEY uq_push_endpoint (endpoint(255)),
+        INDEX idx_push_user (user_id)
+    ) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
     $pdo->exec("CREATE TABLE IF NOT EXISTS contracts (
         token VARCHAR(32) PRIMARY KEY,
         booking_id VARCHAR(48) NOT NULL,
