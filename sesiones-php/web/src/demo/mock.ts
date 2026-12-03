@@ -39,6 +39,13 @@ const ana: User = {
     ...sv,
     packages: sv.packages.map((pk, pi) => ({ ...pk, image: `t-sesion-${String([1, 5, 12, 8][si * 2 + pi] ?? 2).padStart(2, '0')}.webp` })),
   })),
+  partners: [{ name: 'Ana', percent: 60 }, { name: 'Luis', percent: 40 }],
+  planners: [{ name: 'Bodas Gaby', code: 'gaby', percent: 10 }],
+  reviews: [
+    { id: 'r00000001', name: 'Daniela Garza', rating: 5, text: 'Nos hicieron sentir súper cómodos y las fotos quedaron preciosas. La galería en línea es lo máximo.', createdAt: '2026-11-28T18:00:00.000Z', approved: true },
+    { id: 'r00000002', name: 'Lucía y Marco', rating: 5, text: 'Puntuales, creativos y la entrega fue rapidísima. Ya agendamos la de nuestra boda.', createdAt: '2026-11-15T18:00:00.000Z', approved: true },
+    { id: 'r00000003', name: 'Sofía Leal', rating: 4, text: 'Muy lindas fotos, solo tardamos un poco en encontrar el lugar.', createdAt: '2026-12-01T18:00:00.000Z', approved: false },
+  ],
   email: 'admin@sesiones.site',
   password: 'demo',
   createdAt: '2026-11-01T10:00:00.000Z',
@@ -47,6 +54,9 @@ const ana: User = {
 
 const lumen: User = {
   ...ana,
+  reviews: [],
+  partners: [],
+  planners: [],
   id: 'u0000000002',
   handle: 'estudio-lumen',
   displayName: 'Estudio Lumen',
@@ -131,6 +141,19 @@ const galleries: Gallery[] = [
   },
 ]
 bookings[4].galleryId = galleries[0].id
+galleries[0].featured = true
+bookings[0].expenses = [
+  { id: 'e00000001', concept: 'Renta de estudio', amount: 60000, date: bookings[0].date },
+  { id: 'e00000002', concept: 'Maquillaje', amount: 45000, date: bookings[0].date },
+]
+bookings[4].expenses = [{ id: 'e00000003', concept: 'Asistente', amount: 50000, date: bookings[4].date }]
+
+const notifications = [
+  { id: 4, type: 'booking', title: 'Nueva reserva: Andrea Villarreal', body: 'Video · Reel', url: '/admin', read: false, createdAt: new Date(Date.now() - 18 * 60e3).toISOString() },
+  { id: 3, type: 'payment', title: 'Pago recibido: $1,800', body: 'Sofía Leal · Pago al reservar', url: '/admin', read: false, createdAt: new Date(Date.now() - 3 * 3600e3).toISOString() },
+  { id: 2, type: 'contract', title: 'Contrato firmado', body: 'Daniela Garza firmó su contrato', url: '/admin', read: true, createdAt: new Date(Date.now() - 26 * 3600e3).toISOString() },
+  { id: 1, type: 'gallery', title: 'Daniela abrió su galería', body: 'Daniela · Sesión de invierno', url: '/admin/entregas', read: true, createdAt: new Date(Date.now() - 50 * 3600e3).toISOString() },
+]
 
 /* Archivos subidos en la demo: se guardan como blobs locales */
 const blobs = new Map<string, string>()
@@ -262,7 +285,18 @@ route('GET', '/handles', (_m, _b, q) => {
 })
 route('GET', '/profiles/([a-z0-9-]+)', (m) => {
   const u = byHandle(m[1]) ?? fail('Perfil no encontrado', 404)
-  return { profile: pub(u), images: images(u) }
+  const { partners: _pa, planners: _pl, contractTemplate: _ct, ...profile } = pub(u)
+  void _pa, void _pl, void _ct
+  const portfolio = galleries
+    .filter((g) => g.userId === u.id && g.featured && g.published)
+    .flatMap((g) => g.files.filter((f) => f.type === 'image'))
+    .slice(0, 12)
+    .map((f) => ({ thumb: url(f.thumbKey), width: f.width, height: f.height }))
+  return {
+    profile: { ...profile, hasOnlinePayments: true, reviews: (u.reviews ?? []).filter((r) => r.approved).map(({ name, rating, text, createdAt }) => ({ name, rating, text, createdAt })) },
+    images: images(u),
+    portfolio,
+  }
 })
 route('GET', '/availability', (_m, _b, q) => {
   const u = byHandle(q.get('u') ?? '') ?? fail('Perfil no encontrado', 404)
@@ -350,7 +384,7 @@ route('POST', '/g/([0-9A-Za-z]+)/favorite', (m, b) => {
 route('GET', '/admin/bookings', () => {
   const u = needUser()
   return {
-    bookings: bookings.filter((b) => b.userId === u.id),
+    bookings: bookings.filter((b) => b.userId === u.id).map((b) => ({ ...b, canPayOnline: true })),
     galleryCount: galleries.filter((g) => g.userId === u.id).length,
     handle: u.handle,
     currency: u.settings.currency,
@@ -381,6 +415,78 @@ route('DELETE', '/admin/bookings/([0-9a-z-]+)/payments', (m, _b, q) => {
   bk.payments = (bk.payments ?? []).filter((p) => p.id !== q.get('pid'))
   bk.amountPaid = sumPaid(bk)
   return { booking: bk }
+})
+
+route('POST', '/admin/bookings/([0-9a-z-]+)/expenses', (m, b) => {
+  const u = needUser()
+  const bk = bookings.find((x) => x.id === m[1] && x.userId === u.id) ?? fail('No encontrada', 404)
+  const amount = Math.round(Number(b.amount) * 100)
+  const concept = String(b.concept ?? '').trim()
+  if (!concept || !(amount > 0)) fail('Escribe el concepto y un monto mayor a cero.')
+  bk.expenses = [...(bk.expenses ?? []), { id: `e${rid(8)}`, concept, amount, date: bk.date }]
+  return { booking: bk }
+})
+route('DELETE', '/admin/bookings/([0-9a-z-]+)/expenses', (m, _b, q) => {
+  const u = needUser()
+  const bk = bookings.find((x) => x.id === m[1] && x.userId === u.id) ?? fail('No encontrada', 404)
+  bk.expenses = (bk.expenses ?? []).filter((e) => e.id !== q.get('eid'))
+  return { booking: bk }
+})
+
+/* Avisos, pagos en línea, reseñas y calendario */
+route('GET', '/admin/notifications', () => {
+  needUser()
+  return { notifications, unread: notifications.filter((n) => !n.read).length, pushDevices: 0 }
+})
+route('POST', '/admin/notifications/read', () => {
+  notifications.forEach((n) => (n.read = true))
+  return { ok: true }
+})
+route('GET', '/push/key', () => ({ key: null }))
+route('POST', '/admin/push/subscribe', () => fail('En la vista previa no se pueden activar avisos al celular. En sesiones.site sí.'))
+let stripe: { connected: boolean; hint: string | null; mode: string | null } = { connected: true, hint: 'sk_test_…4242', mode: 'test' }
+route('GET', '/admin/payments', () => ({ ...stripe, demo: true }))
+route('PUT', '/admin/payments', (_m, b) => {
+  const k = String(b.secretKey ?? b.secret ?? '')
+  if (!/^(sk|rk)_(test|live)_/.test(k)) fail('Esa no parece una clave secreta de Stripe (empieza con sk_live_ o sk_test_).')
+  stripe = { connected: true, hint: `${k.slice(0, 8)}…${k.slice(-4)}`, mode: k.includes('_test_') ? 'test' : 'live' }
+  return { ...stripe, demo: true }
+})
+route('DELETE', '/admin/payments', () => {
+  stripe = { connected: false, hint: null, mode: null }
+  return { ...stripe, demo: true }
+})
+route('PATCH', '/admin/reviews/(r[0-9a-z]+)', (m, b) => {
+  const u = needUser()
+  u.reviews = (u.reviews ?? []).map((r) => (r.id === m[1] ? { ...r, approved: !!b.approved } : r))
+  return { reviews: u.reviews }
+})
+route('DELETE', '/admin/reviews/(r[0-9a-z]+)', (m) => {
+  const u = needUser()
+  u.reviews = (u.reviews ?? []).filter((r) => r.id !== m[1])
+  return { reviews: u.reviews }
+})
+let icalUrl: string | null = null
+route('GET', '/admin/ical', () => ({ url: icalUrl }))
+route('POST', '/admin/ical', () => {
+  icalUrl = `https://sesiones.site/api/ical/${needUser().id}/${rid(24)}.ics`
+  return { url: icalUrl }
+})
+route('POST', '/auth/forgot', () => ({ ok: true, mail: true }))
+route('POST', '/auth/reset', () => fail('En la vista previa no se cambian contraseñas.'))
+route('POST', '/g/([0-9A-Za-z]+)/review', (m, b) => {
+  const g = galleries.find((x) => x.slug === m[1]) ?? fail('No encontrada', 404)
+  const text = String(b.text ?? '').trim()
+  if (text.length < 5) fail('Cuéntanos un poco más.')
+  const o = users.find((u) => u.id === g.userId)!
+  o.reviews = [{ id: `r${rid(8)}`, name: String(b.name || g.clientName), rating: Math.max(1, Math.min(5, Number(b.rating) || 5)), text, createdAt: now(), approved: false }, ...(o.reviews ?? [])]
+  notifications.unshift({ id: notifications.length + 1, type: 'review', title: `Nueva reseña de ${o.reviews[0].name}`, body: text.slice(0, 80), url: '/admin/perfil', read: false, createdAt: now() })
+  return { ok: true }
+})
+route('POST', '/g/([0-9A-Za-z]+)/pay', () => fail('Esta galería ya está liquidada.'))
+route('POST', '/admin/galleries/(g[0-9a-z]+)/email', (_m, b) => {
+  if (!/^\S+@\S+\.\S+$/.test(String(b.email ?? ''))) fail('Escribe el correo del cliente.')
+  return { ok: true }
 })
 
 const contracts = new Map<string, string>()

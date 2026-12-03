@@ -180,9 +180,9 @@ export function Perfil() {
 export function Super() {
   useTitle('Super admin')
   const me = useMe()
-  const { data, error } = useApi<{ users: UserRow[]; plans: { id: string; name: string; storageGb: number }[] }>(me.isSuper ? '/api/super/users' : null)
+  const { data, error } = useApi<{ users: UserRow[]; plans: { id: string; name: string; storageGb: number }[]; cronUrl?: string }>(me.isSuper ? '/api/super/users' : null)
   if (!me.isSuper) return <Navigate to="/admin" replace />
   if (error) return <ErrorBox message={error.message} />
   if (!data) return <Loading />
-  return <SuperPanel initial={data.users} plans={data.plans} />
+  return <SuperPanel initial={data.users} plans={data.plans} cronUrl={data.cronUrl} />
 }

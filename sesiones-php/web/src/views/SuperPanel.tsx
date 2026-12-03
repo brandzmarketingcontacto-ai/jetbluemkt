@@ -26,7 +26,7 @@ const gbText = (n: number) => (n / 1024 ** 3 < 1 ? `${Math.round(n / 1024 ** 2)}
 
 type Credentials = { name: string; login: string; password: string; link: string }
 
-export function SuperPanel({ initial, plans = [] }: { initial: UserRow[]; plans?: PlanOption[] }) {
+export function SuperPanel({ initial, plans = [], cronUrl }: { initial: UserRow[]; plans?: PlanOption[]; cronUrl?: string }) {
   const [users, setUsers] = useState(initial)
   const [query, setQuery] = useState('')
   const [creating, setCreating] = useState(false)
@@ -91,6 +91,16 @@ export function SuperPanel({ initial, plans = [] }: { initial: UserRow[]; plans?
         <Stat label="Reservas totales" value={stats.bookings} />
         <Stat label="Entregas totales" value={stats.galleries} />
       </div>
+
+      {cronUrl && (
+        <details className="mt-4 rounded-3xl border border-line p-4 text-sm">
+          <summary className="cursor-pointer font-medium">Recordatorios automáticos (cron)</summary>
+          <p className="mt-2 text-muted">
+            En hPanel → Avanzado → Cron Jobs crea una tarea <b>cada hora</b> con este comando. Manda recordatorios un día antes (a ti y a tu cliente) y te avisa de saldos vencidos.
+          </p>
+          <code className="mt-2 block rounded-2xl bg-mist p-3 font-mono text-xs break-all">curl -s "{cronUrl}" &gt; /dev/null</code>
+        </details>
+      )}
 
       <label className="relative mt-8 block sm:w-80">
         <Search className="pointer-events-none absolute top-1/2 left-4 size-4 -translate-y-1/2 text-subtle" />

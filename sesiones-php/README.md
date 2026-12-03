@@ -24,6 +24,16 @@ sesiones-php/
 
 Las tablas de MySQL se crean solas en la primera petición.
 
+## Después de instalar
+
+- **Cron (recordatorios):** Super admin → "Recordatorios automáticos" → copiar el comando →
+  hPanel → Avanzado → Cron Jobs → cada hora. Envía recordatorios un día antes y avisos de saldos vencidos.
+- **Correo:** crear `notificaciones@sesiones.site` en hPanel → Correos y poner su contraseña en
+  `api/config.php` → `mail.smtp.pass` (ver `config.sample.php`). Sin contraseña se usa `mail()`.
+- **Stripe:** cada fotógrafo pone su clave secreta en Perfil → Pagos (se guarda cifrada con `app_secret`).
+- **Calendario:** Perfil → Calendario genera un feed iCal privado (`/api/ical/{usuario}/{token}.ics`).
+- **Avisos al celular:** Web Push (PWA); las llaves VAPID se generan solas en la base de datos.
+
 ## Rutas y .htaccess
 
 - `/api/*` → `api/index.php`
