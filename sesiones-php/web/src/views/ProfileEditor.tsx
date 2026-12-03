@@ -10,6 +10,8 @@ import {
   Check,
   Copy,
   CreditCard,
+  Eye,
+  EyeOff,
   Loader2,
   Plus,
   Sparkles,
@@ -580,6 +582,14 @@ export function ProfileEditor({
             )}
           </Section>
 
+          <Section title="Reseñas" desc="Tus clientes dejan su reseña desde su galería. Tú eliges cuáles se ven en tu tarjeta.">
+            <ReviewsManager initial={initial.reviews ?? []} />
+          </Section>
+
+          <Section title="Calendario" desc="Ve tus sesiones en Google Calendar, Apple o Outlook. Se actualiza solo.">
+            <CalendarFeed />
+          </Section>
+
           {/* Horario */}
           <Section title="Horario y reglas" desc="Solo se ofrecerán horarios dentro de tu disponibilidad.">
             <div className="divide-y divide-line rounded-3xl border border-line">
@@ -703,6 +713,84 @@ export function ProfileEditor({
           </motion.div>
         )}
       </AnimatePresence>
+    </div>
+  )
+}
+
+function ReviewsManager({ initial }: { initial: NonNullable<PublicProfile['reviews']> }) {
+  const [list, setList] = useState(initial)
+  const act = async (id: string, method: 'PATCH' | 'DELETE', approved?: boolean) => {
+    const r = await fetch(`/api/admin/reviews/${id}`, { method, headers: { 'Content-Type': 'application/json' }, body: method === 'PATCH' ? JSON.stringify({ approved }) : undefined })
+    if (r.ok) setList(((await r.json()) as { reviews: typeof list }).reviews)
+  }
+  if (!list.length) return <p className="rounded-3xl bg-mist/60 p-5 text-sm text-muted">Aún no hay reseñas. Aparecen aquí cuando un cliente califica su galería.</p>
+  return (
+    <ul className="space-y-2">
+      {list.map((r) => (
+        <li key={r.id} className={`flex items-start gap-3 rounded-3xl border p-4 ${r.approved ? 'border-line' : 'border-dashed border-line bg-mist/40'}`}>
+          <div className="min-w-0 flex-1">
+            <p className="flex flex-wrap items-center gap-2 text-sm font-medium">
+              {r.name}
+              <span className="flex">{Array.from({ length: 5 }, (_, k) => <Star key={k} className={`size-3 ${k < r.rating ? 'fill-ink text-ink' : 'text-line'}`} />)}</span>
+              {!r.approved && <span className="chip h-5 text-[10px]">Oculta</span>}
+            </p>
+            <p className="mt-1 text-sm text-ink-soft">{r.text}</p>
+          </div>
+          <button type="button" onClick={() => act(r.id!, 'PATCH', !r.approved)} className="btn-ghost btn-sm h-8 shrink-0" title={r.approved ? 'Ocultar' : 'Mostrar en mi tarjeta'}>
+            {r.approved ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />} {r.approved ? 'Ocultar' : 'Mostrar'}
+          </button>
+          <button type="button" onClick={() => act(r.id!, 'DELETE')} className="grid size-8 shrink-0 place-items-center rounded-full text-muted hover:bg-mist hover:text-bad" aria-label="Borrar">
+            <Trash2 className="size-3.5" />
+          </button>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+function CalendarFeed() {
+  const [url, setUrl] = useState<string | null | undefined>(undefined)
+  const [copied, setCopied] = useState(false)
+  useEffect(() => {
+    fetch('/api/admin/ical').then((r) => r.json()).then((d) => setUrl(d.url ?? null)).catch(() => setUrl(null))
+  }, [])
+  const create = async () => setUrl(((await (await fetch('/api/admin/ical', { method: 'POST' })).json()) as { url: string }).url)
+  if (url === undefined) return null
+  if (!url)
+    return (
+      <button type="button" onClick={create} className="btn-ghost h-11">
+        <CalendarClock className="size-4" /> Conectar mi calendario
+      </button>
+    )
+  return (
+    <div className="space-y-3">
+      <div className="flex items-center gap-2 rounded-2xl bg-mist p-1.5 pl-4">
+        <code className="min-w-0 flex-1 truncate font-mono text-xs text-muted">{url}</code>
+        <button
+          type="button"
+          className="btn-primary btn-sm h-9"
+          onClick={async () => {
+            await navigator.clipboard.writeText(url).catch(() => null)
+            setCopied(true)
+            setTimeout(() => setCopied(false), 1500)
+          }}
+        >
+          {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />} {copied ? 'Copiado' : 'Copiar'}
+        </button>
+      </div>
+      <ol className="list-decimal space-y-1 pl-5 text-xs text-muted">
+        <li>Google Calendar (en computadora) → Otros calendarios → <b>+</b> → Desde URL → pega el link.</li>
+        <li>iPhone: Ajustes → Calendario → Cuentas → Añadir → Otra → Calendario suscrito.</li>
+        <li>Google lo actualiza cada pocas horas. No compartas este link: muestra tus clientes.</li>
+      </ol>
+      <div className="flex gap-2">
+        <a href={`https://calendar.google.com/calendar/r?cid=${encodeURIComponent(url.replace(/^https?:/, 'webcal:'))}`} target="_blank" rel="noreferrer" className="btn-ghost btn-sm h-8">
+          Abrir en Google Calendar <ArrowUpRight className="size-3.5" />
+        </a>
+        <button type="button" onClick={() => confirm('El link anterior dejará de funcionar. ¿Generar uno nuevo?') && create()} className="btn-ghost btn-sm h-8 text-muted">
+          Generar nuevo link
+        </button>
+      </div>
     </div>
   )
 }

@@ -13,6 +13,7 @@ import {
   Pause,
   Play,
   Share2,
+  Star,
   X,
 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -327,6 +328,7 @@ export function ClientGallery(props: {
       </main>
 
       <footer className="mx-auto flex max-w-[1600px] flex-col items-center gap-8 px-6 py-16">
+        {!props.paywall && <ReviewBox slug={props.slug} studioName={props.studioName} />}
         <button
           onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
           className="flex h-11 items-center gap-2 border border-line px-5 text-[11px] tracking-[0.25em] text-muted uppercase transition hover:border-ink hover:text-ink"
@@ -695,5 +697,54 @@ function LbButton({ label, onClick, disabled, children }: { label: string; onCli
     <button onClick={onClick} disabled={disabled} title={label} aria-label={label} className="grid size-11 place-items-center rounded-full transition hover:bg-paper/10 disabled:opacity-25">
       {children}
     </button>
+  )
+}
+
+function ReviewBox({ slug, studioName }: { slug: string; studioName: string }) {
+  const [rating, setRating] = useState(0)
+  const [text, setText] = useState('')
+  const [name, setName] = useState('')
+  const [state, setState] = useState<'idle' | 'sending' | 'sent'>('idle')
+  const [error, setError] = useState<string | null>(null)
+  if (state === 'sent')
+    return (
+      <p className="flex items-center gap-2 text-sm text-muted">
+        <Check className="size-4" /> ¡Gracias por tu reseña!
+      </p>
+    )
+  return (
+    <form
+      className="w-full max-w-md border border-line p-6 text-center"
+      onSubmit={async (e) => {
+        e.preventDefault()
+        setState('sending')
+        setError(null)
+        const res = await fetch(`/api/g/${slug}/review`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ rating, text, name }) })
+        if (res.ok) setState('sent')
+        else {
+          setError(((await res.json().catch(() => ({}))) as { error?: string }).error ?? 'No se pudo enviar')
+          setState('idle')
+        }
+      }}
+    >
+      <p className="text-[11px] tracking-[0.25em] text-muted uppercase">¿Cómo fue tu experiencia con {studioName}?</p>
+      <div className="mt-4 flex justify-center gap-1">
+        {[1, 2, 3, 4, 5].map((n) => (
+          <button type="button" key={n} onClick={() => setRating(n)} aria-label={`${n} estrellas`} className="p-1">
+            <Star className={`size-6 transition ${n <= rating ? 'fill-ink text-ink' : 'text-line hover:text-muted'}`} />
+          </button>
+        ))}
+      </div>
+      {rating > 0 && (
+        <div className="mt-4 space-y-2 text-left">
+          <textarea className="input min-h-24 py-3" placeholder="Cuéntanos en pocas palabras" value={text} onChange={(e) => setText(e.target.value)} maxLength={600} />
+          <input className="input" placeholder="Tu nombre (opcional)" value={name} onChange={(e) => setName(e.target.value)} maxLength={60} />
+          {error && <p className="text-sm text-bad">{error}</p>}
+          <button className="btn-primary h-11 w-full" disabled={text.trim().length < 5 || state === 'sending'}>
+            {state === 'sending' ? <Loader2 className="size-4 animate-spin" /> : 'Enviar reseña'}
+          </button>
+        </div>
+      )}
+    </form>
   )
 }

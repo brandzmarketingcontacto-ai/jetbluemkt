@@ -377,7 +377,17 @@ route('GET', '/profiles/([a-z0-9-]+)', function ($handle) {
         foreach ($profile['services'] as &$s) foreach ($s['packages'] as &$p) $p['price'] = with_markup((int)$p['price'], $planner);
         unset($s, $p);
     }
-    json_out(['profile' => $profile, 'images' => profile_images($u), 'ref' => $planner ? $planner['code'] : null]);
+    $portfolio = [];
+    foreach (q('SELECT data FROM galleries WHERE user_id = ? ORDER BY created_at DESC', [$u['id']])->fetchAll() as $r) {
+        $g = dec($r['data']);
+        if (empty($g['featured']) || empty($g['published'])) continue;
+        foreach ($g['files'] as $f) {
+            if ($f['type'] !== 'image' || empty($f['thumbKey'])) continue;
+            $portfolio[] = ['thumb' => download_url($f['thumbKey'], null, 604800), 'width' => $f['width'] ?? null, 'height' => $f['height'] ?? null];
+            if (count($portfolio) >= 12) break 2;
+        }
+    }
+    json_out(['profile' => $profile, 'images' => profile_images($u), 'ref' => $planner ? $planner['code'] : null, 'portfolio' => $portfolio]);
 });
 
 route('GET', '/vcard/([a-z0-9-]+)', function ($handle) {
@@ -583,6 +593,24 @@ route('GET', '/g/([0-9A-Za-z]{12})', function ($slug) {
             'currency' => $booking['currency'] ?? $owner['settings']['currency'], 'canPayOnline' => $booking ? can_charge($owner) : false,
         ] : null,
     ]);
+});
+
+/** Reseña del cliente desde su galería (el fotógrafo la aprueba antes de mostrarla). */
+route('POST', '/g/([0-9A-Za-z]{12})/review', function ($slug) {
+    $g = get_gallery_by_slug($slug);
+    if (!$g || empty($g['published'])) fail('No encontrada', 404);
+    $in = body();
+    $rating = max(1, min(5, (int)($in['rating'] ?? 0)));
+    $name = str_in($in, 'name', 60) ?: $g['clientName'];
+    $text = str_in($in, 'text', 600);
+    if (mb_strlen($text) < 5) fail('Cuéntanos un poco más.');
+    $u = get_user($g['userId']);
+    $u['reviews'] = array_values(array_filter($u['reviews'] ?? [], fn($r) => ($r['galleryId'] ?? '') !== $g['id']));
+    array_unshift($u['reviews'], ['id' => 'r' . rid(8), 'galleryId' => $g['id'], 'name' => $name, 'rating' => $rating, 'text' => $text, 'createdAt' => now_iso(), 'approved' => false]);
+    $u['reviews'] = array_slice($u['reviews'], 0, 100);
+    save_user($u);
+    notify($u['id'], 'review', "Nueva reseña de $name", str_repeat('★', $rating) . ' ' . mb_substr($text, 0, 80), '/admin/perfil');
+    json_out(['ok' => true]);
 });
 
 /** El cliente paga su saldo o sus fotos extra desde la galería. */
@@ -891,7 +919,7 @@ route('PATCH', '/admin/galleries/(g[0-9a-z]{10})', function ($id) {
         if ($e !== '' && !filter_var($e, FILTER_VALIDATE_EMAIL)) fail('Correo inválido.');
         $g['clientEmail'] = $e ?: null;
     }
-    foreach (['published', 'allowDownload', 'lockUntilPaid'] as $k) if (array_key_exists($k, $in)) $g[$k] = (bool)$in[$k];
+    foreach (['published', 'allowDownload', 'lockUntilPaid', 'featured'] as $k) if (array_key_exists($k, $in)) $g[$k] = (bool)$in[$k];
     if (array_key_exists('includedPhotos', $in)) $g['includedPhotos'] = $in['includedPhotos'] === null || $in['includedPhotos'] === '' ? null : max(0, (int)$in['includedPhotos']);
     if (array_key_exists('extraPrice', $in)) $g['extraPrice'] = max(0, (int)round(((float)$in['extraPrice']) * 100));
     if (array_key_exists('coverId', $in)) $g['coverId'] = (string)$in['coverId'];
@@ -1078,6 +1106,68 @@ route('GET', '/cron', function () {
         }
     }
     json_out(['ok' => true, 'sent' => $sent]);
+});
+
+/* Reseñas (aprobar / ocultar / borrar) */
+route('PATCH', '/admin/reviews/(r[0-9a-z]{8})', function ($rid) {
+    $u = require_user();
+    $found = false;
+    $u['reviews'] = $u['reviews'] ?? [];
+    foreach ($u['reviews'] as &$r) if ($r['id'] === $rid) { $r['approved'] = !empty(body()['approved']); $found = true; }
+    unset($r);
+    if (!$found) fail('No encontrada', 404);
+    save_user($u);
+    json_out(['reviews' => $u['reviews']]);
+});
+
+route('DELETE', '/admin/reviews/(r[0-9a-z]{8})', function ($rid) {
+    $u = require_user();
+    $u['reviews'] = array_values(array_filter($u['reviews'] ?? [], fn($r) => $r['id'] !== $rid));
+    save_user($u);
+    json_out(['reviews' => $u['reviews']]);
+});
+
+/* Calendario: feed iCal privado para Google Calendar / Apple / Outlook */
+route('POST', '/admin/ical', function () {
+    $u = require_user();
+    $u['icalToken'] = rid(24);
+    save_user($u);
+    json_out(['url' => app_url() . "/api/ical/{$u['id']}/{$u['icalToken']}.ics"]);
+});
+
+route('GET', '/admin/ical', function () {
+    $u = require_user();
+    json_out(['url' => !empty($u['icalToken']) ? app_url() . "/api/ical/{$u['id']}/{$u['icalToken']}.ics" : null]);
+});
+
+route('GET', '/ical/(u[0-9a-z]{10})/([0-9a-z]{24})\.ics', function ($uid, $token) {
+    $u = get_user($uid);
+    if (!$u || empty($u['icalToken']) || !hash_equals($u['icalToken'], $token)) fail('No encontrado', 404);
+    $tz = $u['settings']['timeZone'];
+    $esc = fn($s) => str_replace(["\\", ';', ',', "\n"], ['\\\\', '\;', '\,', '\n'], (string)$s);
+    $lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Sesiones//sesiones.site//ES', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH',
+        'X-WR-CALNAME:' . $esc($u['displayName'] . ' · Sesiones'), "X-WR-TIMEZONE:$tz"];
+    foreach (list_bookings($u['id']) as $b) {
+        if (!in_array($b['status'], ['paid', 'confirmed', 'completed', 'pending'], true)) continue;
+        $start = strtotime("{$b['date']} {$b['time']}:00 UTC");
+        $fmt = fn($t) => gmdate('Ymd\THis', $t);
+        $balance = max(0, (int)$b['price'] - booking_paid($b));
+        $desc = "{$b['client']['name']} · {$b['client']['phone']}\n{$b['serviceName']} · {$b['packageName']}" . ($balance ? "\nSaldo: $" . number_format($balance / 100) : "\nLiquidado");
+        array_push($lines, 'BEGIN:VEVENT', "UID:{$b['id']}@sesiones.site", 'DTSTAMP:' . gmdate('Ymd\THis\Z'),
+            "DTSTART;TZID=$tz:" . $fmt($start), "DTEND;TZID=$tz:" . $fmt($start + $b['durationMin'] * 60),
+            'SUMMARY:' . $esc(($b['status'] === 'pending' ? '(Pendiente) ' : '') . "{$b['client']['name']} · {$b['serviceName']}"),
+            'DESCRIPTION:' . $esc($desc), 'STATUS:' . ($b['status'] === 'pending' ? 'TENTATIVE' : 'CONFIRMED'), 'END:VEVENT');
+    }
+    $lines[] = 'END:VCALENDAR';
+    header('Content-Type: text/calendar; charset=utf-8');
+    header('Content-Disposition: inline; filename="sesiones.ics"');
+    $fold = function (string $l): string {
+        $out = '';
+        while (strlen($l) > 75) { $c = mb_strcut($l, 0, 74, 'UTF-8'); $out .= $c . "\r\n "; $l = substr($l, strlen($c)); }
+        return $out . $l;
+    };
+    echo implode("\r\n", array_map($fold, $lines)) . "\r\n";
+    exit;
 });
 
 route('GET', '/admin/payments', function () {

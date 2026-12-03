@@ -1,6 +1,6 @@
 import Link from 'next/link'
 import { useParams, useSearchParams } from 'react-router'
-import { ArrowUpRight, AtSign, CalendarDays, Contact, Mail, MapPin, Phone } from 'lucide-react'
+import { ArrowUpRight, AtSign, CalendarDays, Contact, Mail, MapPin, Phone, Star } from 'lucide-react'
 import { WhatsAppIcon } from '@/components/Icons'
 import { Loading, NotFound } from '@/components/Status'
 import { useApi, useTitle } from '@/lib/api'
@@ -16,7 +16,12 @@ function hostOf(url: string) {
   }
 }
 
-type Data = { profile: PublicProfile; images: { avatarUrl: string | null; coverUrl: string | null; packages?: Record<string, string> }; ref?: string | null }
+type Data = {
+  profile: PublicProfile
+  images: { avatarUrl: string | null; coverUrl: string | null; packages?: Record<string, string> }
+  ref?: string | null
+  portfolio?: { thumb: string; width?: number | null; height?: number | null }[]
+}
 
 export function ProfilePage() {
   const { handle = '' } = useParams()
@@ -129,6 +134,29 @@ export function ProfilePage() {
         </div>
       </section>
 
+      {(data.portfolio?.length ?? 0) > 0 && (
+        <section className="border-t border-line">
+          <div className="mx-auto max-w-6xl px-5 py-10">
+            <p className="eyebrow">Portafolio</p>
+            <h2 className="mt-2 text-2xl font-semibold tracking-tight sm:text-3xl">Trabajo reciente</h2>
+            <div className="mt-6 columns-2 gap-2 sm:columns-3 sm:gap-3 lg:columns-4">
+              {data.portfolio!.map((p, i) => (
+                <img
+                  key={i}
+                  src={p.thumb}
+                  alt=""
+                  loading="lazy"
+                  className="mb-2 w-full break-inside-avoid rounded-2xl bg-mist object-cover sm:mb-3"
+                  style={p.width && p.height ? { aspectRatio: `${p.width} / ${p.height}` } : undefined}
+                />
+              ))}
+            </div>
+          </div>
+        </section>
+      )}
+
+      {(profile.reviews?.length ?? 0) > 0 && <Reviews reviews={profile.reviews!} />}
+
       {/* Reserva */}
       <section id="reservar" className="scroll-mt-4 border-t border-line">
         <div className="mx-auto max-w-6xl px-5 pt-10">
@@ -156,5 +184,38 @@ export function ProfilePage() {
         <Link href="/" className="font-medium text-muted hover:text-ink">{platform.domain}</Link>
       </footer>
     </div>
+  )
+}
+
+function Reviews({ reviews }: { reviews: NonNullable<PublicProfile['reviews']> }) {
+  const avg = reviews.reduce((a, r) => a + r.rating, 0) / reviews.length
+  return (
+    <section className="border-t border-line">
+      <div className="mx-auto max-w-6xl px-5 py-10">
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <p className="eyebrow">Reseñas</p>
+            <h2 className="mt-2 text-2xl font-semibold tracking-tight sm:text-3xl">Lo que dicen los clientes</h2>
+          </div>
+          <p className="flex items-center gap-1.5 text-sm text-muted">
+            <Star className="size-4 fill-ink text-ink" />
+            <span className="font-semibold text-ink">{avg.toFixed(1)}</span> · {reviews.length} {reviews.length === 1 ? 'reseña' : 'reseñas'}
+          </p>
+        </div>
+        <div className="mt-6 flex snap-x gap-3 overflow-x-auto pb-2 [scrollbar-width:none]">
+          {reviews.slice(0, 12).map((r, i) => (
+            <figure key={i} className="card w-72 shrink-0 snap-start p-5">
+              <div className="flex gap-0.5">
+                {Array.from({ length: 5 }, (_, k) => (
+                  <Star key={k} className={`size-3.5 ${k < r.rating ? 'fill-ink text-ink' : 'text-line'}`} />
+                ))}
+              </div>
+              <blockquote className="mt-3 text-[15px] leading-relaxed text-ink-soft">“{r.text}”</blockquote>
+              <figcaption className="mt-3 text-sm font-medium">{r.name}</figcaption>
+            </figure>
+          ))}
+        </div>
+      </div>
+    </section>
   )
 }

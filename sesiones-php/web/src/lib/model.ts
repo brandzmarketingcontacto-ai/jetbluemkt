@@ -54,6 +54,8 @@ export type ProfileKind = 'personal' | 'brand'
 export type ProfileLink = { label: string; url: string }
 
 /** Datos públicos del perfil (lo que ve el cliente en el link). */
+export type Review = { id?: string; name: string; rating: number; text: string; createdAt: string; approved?: boolean; galleryId?: string }
+
 export type PublicProfile = {
   id: string
   handle: string
@@ -72,6 +74,8 @@ export type PublicProfile = {
   partners?: { name: string; percent: number }[]
   /** Plantilla del contrato (vacío = plantilla por defecto) */
   contractTemplate?: string
+  /** Reseñas de clientes (el público solo ve las aprobadas) */
+  reviews?: Review[]
   /** Número de WhatsApp con lada internacional, ej. +52 55 1234 5678 */
   whatsapp: string
   /** Links extra de la tarjeta digital (portafolio, TikTok, YouTube, web…) */

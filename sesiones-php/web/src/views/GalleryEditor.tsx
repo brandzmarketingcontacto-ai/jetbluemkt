@@ -501,6 +501,7 @@ function EmailGallery({ galleryId, defaultEmail }: { galleryId: string; defaultE
 
 function SalesSettings({ gallery, favorites, onSave }: { gallery: GalleryMeta; favorites: number; onSave: (b: Record<string, unknown>) => Promise<void> }) {
   const [lock, setLock] = useState(!!gallery.lockUntilPaid)
+  const [featured, setFeatured] = useState(!!gallery.featured)
   const [included, setIncluded] = useState(gallery.includedPhotos != null ? String(gallery.includedPhotos) : '')
   const [price, setPrice] = useState(gallery.extraPrice ? String(gallery.extraPrice / 100) : '')
   const [saved, setSaved] = useState(false)
@@ -517,6 +518,15 @@ function SalesSettings({ gallery, favorites, onSave }: { gallery: GalleryMeta; f
           if (!linked) return
           setLock(v)
           void onSave({ lockUntilPaid: v })
+        }}
+      />
+      <Toggle
+        label="Mostrar en mi tarjeta (portafolio)"
+        hint="Las fotos de esta galería aparecen en tu página pública. Pide permiso a tu cliente."
+        checked={featured}
+        onChange={(v) => {
+          setFeatured(v)
+          void onSave({ featured: v })
         }}
       />
       <div className="mt-4 grid grid-cols-2 gap-2">

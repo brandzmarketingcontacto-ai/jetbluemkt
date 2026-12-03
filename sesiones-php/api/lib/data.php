@@ -194,7 +194,9 @@ function public_profile(array $u): array
 function visitor_profile(array $u): array
 {
     $p = public_profile($u);
-    unset($p['partners'], $p['planners'], $p['contractTemplate'], $p['reviewsPending']);
+    unset($p['partners'], $p['planners'], $p['contractTemplate']);
+    $p['reviews'] = array_values(array_map(fn($r) => ['name' => $r['name'], 'rating' => $r['rating'], 'text' => $r['text'], 'createdAt' => $r['createdAt']],
+        array_filter($u['reviews'] ?? [], fn($r) => !empty($r['approved']))));
     $p['hasOnlinePayments'] = function_exists('can_charge') && can_charge($u);
     if (!$p['hasOnlinePayments']) $p['settings']['payOptions'] = ['deposit' => false, 'full' => false, 'later' => true];
     return $p;

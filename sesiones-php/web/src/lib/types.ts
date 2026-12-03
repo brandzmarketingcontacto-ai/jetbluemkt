@@ -84,4 +84,6 @@ export type Gallery = {
   extrasPaid?: number
   /** Fotos marcadas como favoritas por el cliente */
   favorites?: string[]
+  /** Se muestra como portafolio en la tarjeta digital */
+  featured?: boolean
 }
