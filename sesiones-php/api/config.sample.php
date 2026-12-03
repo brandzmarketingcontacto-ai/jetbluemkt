@@ -34,6 +34,14 @@ return [
     //     ['id' => 'fundador', 'name' => 'Fundador', 'monthly' => 89, 'yearly' => 890, 'storageGb' => 100, 'highlight' => true, 'badge' => 'Primeros 50', 'features' => ['Galerías con 100 GB']],
     // ],
 
+    // Correo (opcional). Crea la cuenta notificaciones@sesiones.site en hPanel → Correos y pon su contraseña.
+    // Sin esto no hay "olvidé mi contraseña" ni correos a clientes (todo lo demás funciona).
+    'mail' => [
+        'from' => 'notificaciones@sesiones.site',
+        'fromName' => 'Sesiones',
+        'smtp' => ['host' => 'smtp.hostinger.com', 'port' => 465, 'user' => 'notificaciones@sesiones.site', 'pass' => ''],
+    ],
+
     // Solo para pruebas: simula pagos cuando un fotógrafo no tiene Stripe. En producción déjalo en false.
     'demo_payments' => false,
 

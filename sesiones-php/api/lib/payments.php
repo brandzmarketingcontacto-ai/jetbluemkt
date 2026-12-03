@@ -104,6 +104,7 @@ function record_online_payment(array $b, int $amount, string $ref, string $note)
         $money = '$' . number_format($amount / 100, 0) . ' ' . strtoupper($b['currency']);
         notify($b['userId'], 'payment', "Pago recibido: $money", "{$b['client']['name']} · $note", '/admin');
     }
+    if ($note === 'Pago al reservar' && function_exists('mail_booking_confirmation') && ($owner = get_user($b['userId']))) mail_booking_confirmation($owner, $b);
     return $b;
 }
 

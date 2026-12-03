@@ -1,7 +1,7 @@
 import { lazy, Suspense } from 'react'
 import { BrowserRouter, MemoryRouter, Route, Routes } from 'react-router'
 import { Loading, NotFound } from '@/components/Status'
-import { Entrar, Registro } from '@/pages/Auth'
+import { Entrar, Olvide, Registro, Restablecer } from '@/pages/Auth'
 import { Confirmado, PagarSaldo, PagoDemo } from '@/pages/Booking'
 import { ContractPage } from '@/pages/Contract'
 import { Home } from '@/pages/Home'
@@ -35,6 +35,8 @@ export function App() {
         <Route path="/" element={<Home />} />
         <Route path="/registro" element={<Registro />} />
         <Route path="/entrar" element={<Entrar />} />
+        <Route path="/olvide" element={<Olvide />} />
+        <Route path="/restablecer" element={<Restablecer />} />
         <Route path="/pago-demo" element={<PagoDemo />} />
         <Route path="/g/:slug" element={<ClientGalleryPage />} />
         <Route path="/c/:token" element={<ContractPage />} />

@@ -84,7 +84,7 @@ export type PublicProfile = {
 }
 
 export const RESERVED_HANDLES = new Set([
-  'admin', 'api', 'g', 'c', 'entrar', 'registro', 'salir', 'pago-demo', 'reservar', 'login', 'signup', 'app',
+  'admin', 'api', 'g', 'c', 'olvide', 'restablecer', 'entrar', 'registro', 'salir', 'pago-demo', 'reservar', 'login', 'signup', 'app',
   'ayuda', 'precios', 'terminos', 'privacidad', 'static', 'public', 'favicon.ico', 'robots.txt', 'sitemap.xml',
 ])
 

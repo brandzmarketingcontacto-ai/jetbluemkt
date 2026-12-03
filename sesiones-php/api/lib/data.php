@@ -1,7 +1,7 @@
 <?php
 /** Modelo: usuarios, reservas, entregas y disponibilidad. Mismo formato JSON que usa el frontend. */
 
-const RESERVED_HANDLES = ['admin', 'api', 'g', 'c', 'entrar', 'registro', 'salir', 'pago-demo', 'reservar', 'login', 'signup',
+const RESERVED_HANDLES = ['admin', 'api', 'g', 'c', 'olvide', 'restablecer', 'entrar', 'registro', 'salir', 'pago-demo', 'reservar', 'login', 'signup',
     'app', 'ayuda', 'precios', 'terminos', 'privacidad', 'static', 'public', 'assets', 'storage', 'favicon.ico',
     'robots.txt', 'sitemap.xml', 'index.html', 'index.php'];
 const CURRENCIES = ['mxn', 'usd', 'eur', 'cop', 'ars', 'clp', 'pen', 'gtq', 'crc', 'dop', 'uyu', 'bob', 'pyg'];

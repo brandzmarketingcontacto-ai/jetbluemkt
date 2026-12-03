@@ -12,6 +12,7 @@ import {
   Lock,
   LockOpen,
   Heart,
+  Mail,
   Play,
   Star,
   Trash2,
@@ -377,6 +378,7 @@ export function GalleryEditor({
               <code className="min-w-0 flex-1 truncate font-mono text-xs text-muted">/g/{gallery.slug}</code>
               <CopyLink path={`/g/${gallery.slug}`} compact />
             </div>
+            <EmailGallery galleryId={gallery.id} defaultEmail={meta.clientEmail} />
             <Toggle
               label="Publicada"
               hint="Si se desactiva, el link deja de funcionar."
@@ -465,6 +467,34 @@ export function GalleryEditor({
           </button>
         </aside>
       </div>
+    </div>
+  )
+}
+
+function EmailGallery({ galleryId, defaultEmail }: { galleryId: string; defaultEmail: string }) {
+  const [state, setState] = useState<'idle' | 'sending' | 'sent'>('idle')
+  const [error, setError] = useState<string | null>(null)
+  return (
+    <div className="mt-2">
+      <button
+        type="button"
+        disabled={state === 'sending'}
+        onClick={async () => {
+          setState('sending')
+          setError(null)
+          const r = await fetch(`/api/admin/galleries/${galleryId}/email`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: defaultEmail }) })
+          const out = await r.json()
+          if (!r.ok) {
+            setError(out.error ?? 'No se pudo enviar')
+            setState('idle')
+          } else setState('sent')
+        }}
+        className="btn-ghost btn-sm h-8 w-full"
+      >
+        {state === 'sending' ? <Loader2 className="size-3.5 animate-spin" /> : state === 'sent' ? <Check className="size-3.5" /> : <Mail className="size-3.5" />}
+        {state === 'sent' ? 'Enviada por correo' : 'Enviar por correo al cliente'}
+      </button>
+      {error && <p className="mt-1 text-xs text-bad">{error}</p>}
     </div>
   )
 }

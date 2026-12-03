@@ -12,6 +12,7 @@ require __DIR__ . '/lib/storage.php';
 require __DIR__ . '/lib/data.php';
 require __DIR__ . '/lib/payments.php';
 require __DIR__ . '/lib/push.php';
+require __DIR__ . '/lib/mail.php';
 
 set_exception_handler(function (Throwable $e) {
     error_log('[sesiones] ' . $e->getMessage() . ' @ ' . $e->getFile() . ':' . $e->getLine());
@@ -247,6 +248,7 @@ route('GET', '/health', function () {
         $out['ok'] = false;
         $out['storage'] = ['kind' => storage_kind(), 'error' => $e->getMessage()];
     }
+    $out['mail'] = mail_enabled() ? (empty(config()['mail']['smtp']['pass']) ? 'mail()' : 'smtp') : 'off';
     $out['php'] = PHP_VERSION;
     json_out($out, $out['ok'] ? 200 : 500);
 });
@@ -312,6 +314,39 @@ route('POST', '/auth/login', function () {
         fail('Usuario o contraseña incorrectos', 401);
     }
     if (!empty($u['suspended'])) fail('Esta cuenta está desactivada. Contacta al administrador.', 403);
+    login_as($u);
+    json_out(['ok' => true]);
+});
+
+route('POST', '/auth/forgot', function () {
+    $email = strtolower(str_in(body(), 'email', 200));
+    if (!mail_enabled()) json_out(['ok' => true, 'mail' => false]);
+    $u = filter_var($email, FILTER_VALIDATE_EMAIL) ? get_user_by_email($email) : null;
+    if ($u && empty($u['suspended']) && !is_super($u)) {
+        $token = rid(32, 'abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789');
+        $u['reset'] = ['hash' => hash('sha256', $token), 'exp' => time() + 3600];
+        save_user($u);
+        $link = app_url() . "/restablecer?u={$u['id']}&t=$token";
+        mail_send($u['email'], 'Restablece tu contraseña de Sesiones', mail_layout(
+            'Restablece tu contraseña',
+            '<p>Recibimos una solicitud para cambiar la contraseña de <b>' . htmlspecialchars($u['displayName']) . '</b>. El link vence en 1 hora.</p><p>Si no fuiste tú, ignora este correo.</p>',
+            'Crear contraseña nueva', $link
+        ));
+    }
+    usleep(300000);
+    json_out(['ok' => true, 'mail' => true]);
+});
+
+route('POST', '/auth/reset', function () {
+    $in = body();
+    $u = get_user((string)($in['u'] ?? ''));
+    $t = (string)($in['t'] ?? '');
+    $password = (string)($in['password'] ?? '');
+    if (!$u || empty($u['reset']) || $u['reset']['exp'] < time() || !hash_equals($u['reset']['hash'], hash('sha256', $t))) fail('El link no es válido o ya venció. Pide uno nuevo.');
+    if (strlen($password) < 8) fail('La contraseña debe tener al menos 8 caracteres.');
+    $u['passwordHash'] = password_hash($password, PASSWORD_DEFAULT);
+    unset($u['reset']);
+    save_user($u);
     login_as($u);
     json_out(['ok' => true]);
 });
@@ -423,7 +458,10 @@ route('POST', '/bookings', function () {
     } finally {
         q('SELECT RELEASE_LOCK(?)', [$lock]);
     }
-    if ($withoutPayment) json_out(['id' => $booking['id'], 'url' => "/{$u['handle']}/confirmado?b={$booking['id']}"]);
+    if ($withoutPayment) {
+        mail_booking_confirmation($u, $booking);
+        json_out(['id' => $booking['id'], 'url' => "/{$u['handle']}/confirmado?b={$booking['id']}"]);
+    }
     $label = $payMode === 'deposit' ? "anticipo {$u['settings']['depositPercent']}%" : 'pago total';
     try {
         $url = create_checkout($u, $booking, $amountDue, "{$service['name']} · {$pkg['name']} ($label)", 'reserva',
@@ -485,14 +523,7 @@ route('POST', '/bookings/([0-9a-z-]+)/demo-pay', function ($id) {
         record_online_payment($b, $amount, 'demo_' . rid(8), $in['kind'] === 'extras' ? 'Fotos extra' : 'Pago de saldo en línea');
         json_out(['ok' => true]);
     }
-    if ($b['status'] === 'pending') {
-        $b = with_payments($b);
-        $b['payments'][] = ['id' => 'p' . rid(8), 'amount' => (int)$b['amountDue'], 'date' => gmdate('Y-m-d'), 'method' => 'en línea', 'note' => 'Pago al reservar'];
-        $b['amountPaid'] = booking_paid($b);
-        $b['status'] = 'paid';
-        $b['paymentRef'] = 'demo_' . time();
-        save_booking($b);
-    }
+    if ($b['status'] === 'pending') record_online_payment($b, (int)$b['amountDue'], 'demo_' . rid(8), 'Pago al reservar');
     json_out(['ok' => true]);
 });
 
@@ -879,6 +910,24 @@ route('DELETE', '/admin/galleries/(g[0-9a-z]{10})', function ($id) {
     storage_delete_prefix(gallery_prefix($g));
     q('DELETE FROM galleries WHERE id = ?', [$g['id']]);
     if (!empty($g['bookingId'])) update_booking($g['bookingId'], ['galleryId' => null]);
+    json_out(['ok' => true]);
+});
+
+route('POST', '/admin/galleries/(g[0-9a-z]{10})/email', function ($id) {
+    $u = require_user();
+    $g = gallery_owned($u, $id);
+    if (!mail_enabled()) fail('El correo no está configurado en el servidor. Comparte el link por WhatsApp.');
+    $to = str_in(body(), 'email', 200) ?: ($g['clientEmail'] ?? '');
+    if (!filter_var($to, FILTER_VALIDATE_EMAIL)) fail('Escribe el correo del cliente.');
+    $e = fn($s) => htmlspecialchars((string)$s);
+    $ok = mail_send($to, "Tu galería está lista: {$g['title']}", mail_layout(
+        'Tu galería está lista',
+        "<p>Hola {$e(explode(' ', $g['clientName'])[0])}, ya puedes ver y descargar tus fotos de <b>{$e($g['title'])}</b>.</p>" . ($g['message'] ? "<p>{$e($g['message'])}</p>" : ''),
+        'Ver mi galería', app_url() . "/g/{$g['slug']}", $e($u['displayName']) . ' · enviado con sesiones.site'
+    ), $u['contactEmail'] ?? null, $u['displayName']);
+    if (!$ok) fail('No se pudo enviar el correo. Revisa la configuración de correo.', 502);
+    $g['emailedAt'] = now_iso();
+    save_gallery($g);
     json_out(['ok' => true]);
 });
 

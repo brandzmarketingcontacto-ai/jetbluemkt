@@ -30,6 +30,9 @@ export function LoginForm() {
       <input type="text" className="input" placeholder="Correo o usuario" autoFocus autoComplete="username" autoCapitalize="none" value={email} onChange={(e) => setEmail(e.target.value)} />
       <input type="password" className="input" placeholder="Contraseña" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
       {error && <p className="text-sm text-bad">{error}</p>}
+      <p className="text-right">
+        <a href="/olvide" className="text-xs text-muted underline-offset-2 hover:text-ink hover:underline">¿Olvidaste tu contraseña?</a>
+      </p>
       <button className="btn-primary h-12 w-full" disabled={!email || !password || loading}>
         {loading ? <Loader2 className="size-4 animate-spin" /> : <>Entrar <ArrowRight className="size-4" /></>}
       </button>
