@@ -190,7 +190,42 @@ export function PagarSaldo() {
   )
 }
 
+function ChargeDemo({ token, amount }: { token: string; amount: number }) {
+  const [busy, setBusy] = useState(false)
+  return (
+    <div className="grid min-h-dvh place-items-center bg-mist/60 p-5">
+      <div className="card w-full max-w-md overflow-hidden">
+        <div className="bg-ink p-7 text-paper">
+          <p className="font-mono text-[11px] tracking-[0.18em] text-paper/50 uppercase">Checkout · modo demo</p>
+          <p className="mt-4 text-4xl font-semibold tracking-tight">{formatMoney(amount, 'mxn')}</p>
+          <p className="mt-1 text-sm text-paper/60">Link de cobro</p>
+        </div>
+        <div className="p-6">
+          <button
+            className="btn-primary h-12 w-full"
+            disabled={busy}
+            onClick={async () => {
+              setBusy(true)
+              await api(`/api/p/${token}/demo-pay`, { method: 'POST', body: JSON.stringify({ amount }) })
+              hardNavigate(`/p/${token}`)
+            }}
+          >
+            {busy ? <Loader2 className="size-4 animate-spin" /> : 'Pagar (prueba)'}
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
 export function PagoDemo() {
+  const [sp] = useSearchParams()
+  const charge = sp.get('charge')
+  if (charge) return <ChargeDemo token={charge} amount={Number(sp.get('amount') ?? 0)} />
+  return <PagoDemoBooking />
+}
+
+function PagoDemoBooking() {
   useTitle('Pago')
   const [sp] = useSearchParams()
   const id = sp.get('b')

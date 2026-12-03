@@ -14,6 +14,8 @@ const AdminHome = lazy(() => admin().then((m) => ({ default: m.AdminHome })))
 const Entregas = lazy(() => admin().then((m) => ({ default: m.Entregas })))
 const EntregaEditor = lazy(() => admin().then((m) => ({ default: m.EntregaEditor })))
 const Perfil = lazy(() => admin().then((m) => ({ default: m.Perfil })))
+const Cobros = lazy(() => import('@/pages/Cobros').then((m) => ({ default: m.Cobros })))
+const ChargePage = lazy(() => import('@/pages/ChargePage').then((m) => ({ default: m.ChargePage })))
 const Finanzas = lazy(() => import('@/pages/Finance').then((m) => ({ default: m.Finanzas })))
 const Super = lazy(() => admin().then((m) => ({ default: m.Super })))
 const ClientGalleryPage = lazy(() => import('@/pages/ClientGalleryPage').then((m) => ({ default: m.ClientGalleryPage })))
@@ -40,12 +42,14 @@ export function App() {
         <Route path="/pago-demo" element={<PagoDemo />} />
         <Route path="/g/:slug" element={<ClientGalleryPage />} />
         <Route path="/c/:token" element={<ContractPage />} />
+        <Route path="/p/:token" element={<ChargePage />} />
         <Route path="/admin" element={<AdminLayout />}>
           <Route index element={<AdminHome />} />
           <Route path="entregas" element={<Entregas />} />
           <Route path="entregas/:id" element={<EntregaEditor />} />
           <Route path="perfil" element={<Perfil />} />
           <Route path="finanzas" element={<Finanzas />} />
+          <Route path="cobros" element={<Cobros />} />
           <Route path="super" element={<Super />} />
         </Route>
         <Route path="/:handle" element={<ProfilePage />} />

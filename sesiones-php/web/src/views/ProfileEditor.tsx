@@ -400,6 +400,21 @@ export function ProfileEditor({
               </Field>
             </div>
             <StripeConnect />
+            <div className="mt-5 rounded-3xl border border-line p-4">
+              <p className="text-sm font-semibold">Datos para transferencia</p>
+              <p className="mt-0.5 text-xs text-muted">Aparecen en tus links de cobro para que te paguen por SPEI. Opcional.</p>
+              <div className="mt-3 grid gap-3 sm:grid-cols-3">
+                <Field label="Banco">
+                  <input className="input" value={p.bankInfo?.bank ?? ''} onChange={(e) => setP({ ...p, bankInfo: { bank: e.target.value, holder: p.bankInfo?.holder ?? '', clabe: p.bankInfo?.clabe ?? '' } })} placeholder="BBVA" />
+                </Field>
+                <Field label="Titular">
+                  <input className="input" value={p.bankInfo?.holder ?? ''} onChange={(e) => setP({ ...p, bankInfo: { bank: p.bankInfo?.bank ?? '', holder: e.target.value, clabe: p.bankInfo?.clabe ?? '' } })} placeholder="Nombre completo" />
+                </Field>
+                <Field label="CLABE">
+                  <input className="input font-mono" inputMode="numeric" value={p.bankInfo?.clabe ?? ''} onChange={(e) => setP({ ...p, bankInfo: { bank: p.bankInfo?.bank ?? '', holder: p.bankInfo?.holder ?? '', clabe: e.target.value.replace(/[^0-9 ]/g, '') } })} placeholder="18 dígitos" />
+                </Field>
+              </div>
+            </div>
             <p className="mt-4 text-xs text-muted">
               {payModesOn.length === 1 && payModesOn[0] === 'later'
                 ? 'Tus clientes agendarán sin pagar en línea.'

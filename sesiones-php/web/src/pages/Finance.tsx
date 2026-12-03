@@ -4,7 +4,7 @@ import { ErrorBox, Loading } from '@/components/Status'
 import { api, useApi, useTitle } from '@/lib/api'
 import { formatDateShort, nowIn } from '@/lib/dates'
 import { formatMoney, type PublicProfile } from '@/lib/model'
-import type { Booking } from '@/lib/types'
+import type { Booking, Charge } from '@/lib/types'
 
 type BookingsData = { bookings: Booking[]; currency: string; timeZone: string }
 type Partner = { name: string; percent: number }
@@ -17,6 +17,7 @@ export function Finanzas() {
   useTitle('Finanzas')
   const { data, error } = useApi<BookingsData>('/api/admin/bookings')
   const profile = useApi<{ profile: PublicProfile }>('/api/admin/profile')
+  const chargesApi = useApi<{ charges: Charge[] }>('/api/admin/charges')
   const [month, setMonth] = useState<string | null>(null)
 
   useEffect(() => {
@@ -28,14 +29,17 @@ export function Finanzas() {
   const report = useMemo(() => {
     if (!data || !month) return null
     const active = data.bookings.filter((b) => b.status !== 'cancelled')
-    const income = active.reduce((s, b) => s + paidIn(b, month), 0)
+    const loose = (chargesApi.data?.charges ?? []).filter((c) => !c.bookingId && c.status !== 'cancelled')
+    const looseIncome = loose.reduce((s, c) => s + (c.payments ?? []).filter((p) => p.date.startsWith(month)).reduce((t, p) => t + p.amount, 0), 0)
+    const looseOwed = loose.reduce((s, c) => s + c.remaining, 0)
+    const income = active.reduce((s, b) => s + paidIn(b, month), 0) + looseIncome
     const events = active.filter((b) => b.date.startsWith(month))
     const expenses = events.reduce((s, b) => s + expensesOf(b), 0)
     const commissions = events.reduce((s, b) => s + (b.commission ?? 0), 0)
     const sold = events.reduce((s, b) => s + b.price, 0)
-    const owed = active.reduce((s, b) => s + Math.max(0, b.price - (b.payments ?? []).reduce((t, p) => t + p.amount, 0)), 0)
-    return { income, expenses, commissions, profit: income - expenses - commissions, sold, owed, events }
-  }, [data, month])
+    const owed = active.reduce((s, b) => s + Math.max(0, b.price - (b.payments ?? []).reduce((t, p) => t + p.amount, 0)), 0) + looseOwed
+    return { income, expenses, commissions, profit: income - expenses - commissions, sold, owed, events, looseIncome }
+  }, [data, month, chargesApi.data])
 
   if (error) return <ErrorBox message={error.message} />
   if (!data || !report || !month) return <Loading />
@@ -67,7 +71,7 @@ export function Finanzas() {
 
       <div className="mt-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Tile label="Ganancia real" value={money(report.profit)} dark hint="Cobrado − gastos − comisiones" />
-        <Tile label="Cobrado en el mes" value={money(report.income)} hint="Suma de abonos" />
+        <Tile label="Cobrado en el mes" value={money(report.income)} hint={report.looseIncome ? `Incluye ${money(report.looseIncome)} de cobros sueltos` : 'Suma de abonos'} />
         <Tile label="Gastos de eventos" value={money(report.expenses + report.commissions)} hint={report.commissions ? `Incluye ${money(report.commissions)} de comisiones` : 'Segundo fotógrafo, álbum, etc.'} />
         <Tile label="Te deben (total)" value={money(report.owed)} hint="Saldo pendiente de todos tus clientes" />
       </div>

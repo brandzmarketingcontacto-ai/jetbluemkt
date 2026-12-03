@@ -1,7 +1,7 @@
 <?php
 /** Modelo: usuarios, reservas, entregas y disponibilidad. Mismo formato JSON que usa el frontend. */
 
-const RESERVED_HANDLES = ['admin', 'api', 'g', 'c', 'olvide', 'restablecer', 'entrar', 'registro', 'salir', 'pago-demo', 'reservar', 'login', 'signup',
+const RESERVED_HANDLES = ['admin', 'api', 'g', 'c', 'p', 'cobros', 'olvide', 'restablecer', 'entrar', 'registro', 'salir', 'pago-demo', 'reservar', 'login', 'signup',
     'app', 'ayuda', 'precios', 'terminos', 'privacidad', 'static', 'public', 'assets', 'storage', 'favicon.ico',
     'robots.txt', 'sitemap.xml', 'index.html', 'index.php'];
 const CURRENCIES = ['mxn', 'usd', 'eur', 'cop', 'ars', 'clp', 'pen', 'gtq', 'crc', 'dop', 'uyu', 'bob', 'pyg'];
@@ -194,7 +194,7 @@ function public_profile(array $u): array
 function visitor_profile(array $u): array
 {
     $p = public_profile($u);
-    unset($p['partners'], $p['planners'], $p['contractTemplate']);
+    unset($p['partners'], $p['planners'], $p['contractTemplate'], $p['bankInfo']);
     $p['reviews'] = array_values(array_map(fn($r) => ['name' => $r['name'], 'rating' => $r['rating'], 'text' => $r['text'], 'createdAt' => $r['createdAt']],
         array_filter($u['reviews'] ?? [], fn($r) => !empty($r['approved']))));
     $p['hasOnlinePayments'] = function_exists('can_charge') && can_charge($u);

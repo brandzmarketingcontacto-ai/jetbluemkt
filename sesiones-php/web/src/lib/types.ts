@@ -87,3 +87,27 @@ export type Gallery = {
   /** Se muestra como portafolio en la tarjeta digital */
   featured?: boolean
 }
+
+export type Charge = {
+  id: string
+  token: string
+  concept: string
+  amount: number
+  currency: string
+  allowPartial: boolean
+  bookingId: string | null
+  bookingLabel?: string
+  followBalance?: boolean
+  clientName: string
+  clientPhone?: string
+  clientEmail?: string
+  dueDate: string | null
+  status: 'open' | 'partial' | 'paid' | 'cancelled'
+  paid: number
+  remaining: number
+  url: string
+  viewedAt?: string
+  paidAt?: string
+  createdAt: string
+  payments?: { id: string; amount: number; date: string; method: string; ref?: string }[]
+}

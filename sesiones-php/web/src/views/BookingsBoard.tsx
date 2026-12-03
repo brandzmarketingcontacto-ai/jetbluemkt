@@ -2,7 +2,7 @@
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { AnimatePresence, motion } from 'motion/react'
-import { ArrowUpRight, Check, ChevronDown, Copy, FileSignature, FolderPlus, Loader2, Mail, Phone, Plus, Search, Trash2, Wallet, X } from 'lucide-react'
+import { ArrowUpRight, Check, ChevronDown, Copy, FileSignature, FolderPlus, Link2, Loader2, Mail, Phone, Plus, Search, Trash2, Wallet, X } from 'lucide-react'
 import { siteOrigin } from '@/lib/nav'
 import { WhatsAppIcon } from '@/components/Icons'
 import { QuoteModal } from './QuoteModal'
@@ -362,6 +362,11 @@ export function BookingsBoard({
                                 <button onClick={() => setPaying(b)} className="btn-ghost btn-sm">
                                   <Plus className="size-4" /> Registrar abono
                                 </button>
+                              )}
+                              {b.status !== 'cancelled' && balanceOf(b) > 0 && (
+                                <Link href={`/admin/cobros?b=${b.id}`} className="btn-ghost btn-sm">
+                                  <Link2 className="size-4" /> Link de cobro
+                                </Link>
                               )}
                               {b.status !== 'cancelled' && balanceOf(b) > 0 && reminder(b) && (
                                 <a href={reminder(b)!} target="_blank" rel="noreferrer" className="btn-ghost btn-sm">

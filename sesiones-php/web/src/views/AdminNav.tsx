@@ -11,6 +11,7 @@ import { hardNavigate } from '@/lib/nav'
 const tabs = [
   { href: '/admin', label: 'Agenda' },
   { href: '/admin/entregas', label: 'Entregas' },
+  { href: '/admin/cobros', label: 'Cobros' },
   { href: '/admin/finanzas', label: 'Finanzas' },
   { href: '/admin/perfil', label: 'Perfil' },
 ]

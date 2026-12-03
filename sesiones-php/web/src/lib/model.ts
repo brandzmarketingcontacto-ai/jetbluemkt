@@ -74,6 +74,8 @@ export type PublicProfile = {
   partners?: { name: string; percent: number }[]
   /** Plantilla del contrato (vacío = plantilla por defecto) */
   contractTemplate?: string
+  /** Datos para pagos por transferencia (se muestran en los links de cobro) */
+  bankInfo?: { bank: string; holder: string; clabe: string }
   /** Reseñas de clientes (el público solo ve las aprobadas) */
   reviews?: Review[]
   /** Número de WhatsApp con lada internacional, ej. +52 55 1234 5678 */
@@ -88,7 +90,7 @@ export type PublicProfile = {
 }
 
 export const RESERVED_HANDLES = new Set([
-  'admin', 'api', 'g', 'c', 'olvide', 'restablecer', 'entrar', 'registro', 'salir', 'pago-demo', 'reservar', 'login', 'signup', 'app',
+  'admin', 'api', 'g', 'c', 'p', 'cobros', 'olvide', 'restablecer', 'entrar', 'registro', 'salir', 'pago-demo', 'reservar', 'login', 'signup', 'app',
   'ayuda', 'precios', 'terminos', 'privacidad', 'static', 'public', 'favicon.ico', 'robots.txt', 'sitemap.xml',
 ])
 

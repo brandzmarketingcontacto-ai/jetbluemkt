@@ -13,6 +13,7 @@ require __DIR__ . '/lib/data.php';
 require __DIR__ . '/lib/payments.php';
 require __DIR__ . '/lib/push.php';
 require __DIR__ . '/lib/mail.php';
+require __DIR__ . '/lib/charges.php';
 
 set_exception_handler(function (Throwable $e) {
     error_log('[sesiones] ' . $e->getMessage() . ' @ ' . $e->getFile() . ':' . $e->getLine());
@@ -163,6 +164,11 @@ function clean_profile(array $in, array $user): array
         'instagram' => str_in($in, 'instagram', 60),
         'whatsapp' => str_in($in, 'whatsapp', 30),
         'contractTemplate' => mb_substr(trim((string)($in['contractTemplate'] ?? '')), 0, 20000),
+        'bankInfo' => [
+            'bank' => str_in((array)($in['bankInfo'] ?? []), 'bank', 60),
+            'holder' => str_in((array)($in['bankInfo'] ?? []), 'holder', 100),
+            'clabe' => preg_replace('/[^0-9 ]/', '', str_in((array)($in['bankInfo'] ?? []), 'clabe', 30)),
+        ],
         'partners' => clean_partners($in['partners'] ?? ($user['partners'] ?? [])),
         'planners' => clean_planners($in['planners'] ?? ($user['planners'] ?? [])),
         'links' => $links,
@@ -1168,6 +1174,125 @@ route('GET', '/ical/(u[0-9a-z]{10})/([0-9a-z]{24})\.ics', function ($uid, $token
     };
     echo implode("\r\n", array_map($fold, $lines)) . "\r\n";
     exit;
+});
+
+/* Links de cobro */
+route('GET', '/admin/charges', function () {
+    $u = require_user();
+    json_out(['charges' => array_map('charge_out', list_charges($u['id'])), 'canPayOnline' => can_charge($u), 'hasBank' => !empty($u['bankInfo']['clabe'])]);
+});
+
+route('POST', '/admin/charges', function () {
+    $u = require_user();
+    $in = body();
+    $concept = str_in($in, 'concept', 120);
+    $b = !empty($in['bookingId']) ? get_booking((string)$in['bookingId']) : null;
+    if ($b && $b['userId'] !== $u['id']) $b = null;
+    $followBalance = $b && !empty($in['followBalance']);
+    $amount = $followBalance ? max(0, (int)$b['price'] - booking_paid($b)) : (int)round(((float)($in['amount'] ?? 0)) * 100);
+    if ($concept === '') $concept = $b ? "Saldo · {$b['serviceName']} {$b['packageName']}" : '';
+    if ($concept === '') fail('Escribe el concepto del cobro.');
+    if ($amount < 1000) fail($followBalance ? 'Esa reserva ya está liquidada.' : 'El monto mínimo es de $10.');
+    $c = [
+        'id' => 'k' . rid(10),
+        'userId' => $u['id'],
+        'token' => rid(16, 'abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789'),
+        'concept' => $concept,
+        'amount' => $amount,
+        'currency' => $b['currency'] ?? $u['settings']['currency'],
+        'allowPartial' => !empty($in['allowPartial']),
+        'bookingId' => $b['id'] ?? null,
+        'followBalance' => $followBalance,
+        'clientName' => str_in($in, 'clientName', 120) ?: ($b['client']['name'] ?? ''),
+        'clientPhone' => str_in($in, 'clientPhone', 40) ?: ($b['client']['phone'] ?? ''),
+        'clientEmail' => str_in($in, 'clientEmail', 200) ?: ($b['client']['email'] ?? ''),
+        'dueDate' => preg_match('/^\d{4}-\d{2}-\d{2}$/', (string)($in['dueDate'] ?? '')) ? $in['dueDate'] : null,
+        'status' => 'open',
+        'payments' => [],
+        'createdAt' => now_iso(),
+    ];
+    if ($c['clientName'] === '') fail('Escribe el nombre del cliente.');
+    save_charge($c);
+    json_out(['charge' => charge_out($c)]);
+});
+
+/** Registrar un pago recibido por fuera (efectivo o transferencia). */
+route('POST', '/admin/charges/(k[0-9a-z]{10})/payments', function ($id) {
+    $u = require_user();
+    $c = get_charge($id);
+    if (!$c || $c['userId'] !== $u['id']) fail('No encontrado', 404);
+    $in = body();
+    $amount = (int)round(((float)($in['amount'] ?? 0)) * 100);
+    if ($amount <= 0) fail('Escribe un monto mayor a cero.');
+    $method = in_array($in['method'] ?? '', ['efectivo', 'transferencia', 'tarjeta', 'otro'], true) ? $in['method'] : 'transferencia';
+    $c = record_charge_payment($c, $amount, 'm_' . rid(8), $method);
+    json_out(['charge' => charge_out($c)]);
+});
+
+route('PATCH', '/admin/charges/(k[0-9a-z]{10})', function ($id) {
+    $u = require_user();
+    $c = get_charge($id);
+    if (!$c || $c['userId'] !== $u['id']) fail('No encontrado', 404);
+    $in = body();
+    if (array_key_exists('cancelled', $in)) $c['status'] = $in['cancelled'] ? 'cancelled' : 'open';
+    save_charge($c);
+    json_out(['charge' => charge_out($c)]);
+});
+
+route('DELETE', '/admin/charges/(k[0-9a-z]{10})', function ($id) {
+    $u = require_user();
+    $c = get_charge($id);
+    if (!$c || $c['userId'] !== $u['id']) fail('No encontrado', 404);
+    if (!empty($c['payments'])) fail('Tiene pagos registrados. Cancélalo en lugar de borrarlo.');
+    q('DELETE FROM charges WHERE id = ?', [$id]);
+    json_out(['ok' => true]);
+});
+
+/** Página pública del link de cobro. */
+route('GET', '/p/([A-Za-z0-9]{16})', function ($token) {
+    $c = get_charge_by_token($token);
+    if (!$c) fail('Link no válido', 404);
+    $u = get_user($c['userId']);
+    if (!$u) fail('Link no válido', 404);
+    if (!empty($_GET['session_id'])) {
+        try { $c = confirm_charge_checkout($u, $c, (string)$_GET['session_id']); } catch (Throwable $e) { error_log('[sesiones] cobro: ' . $e->getMessage()); }
+    }
+    if (empty($c['viewedAt'])) {
+        $c['viewedAt'] = now_iso();
+        save_charge($c);
+    }
+    $bank = $u['bankInfo'] ?? [];
+    json_out([
+        'charge' => charge_out($c, false),
+        'studio' => ['displayName' => $u['displayName'], 'handle' => $u['handle'], 'whatsapp' => $u['whatsapp'] ?? ''] + profile_images($u),
+        'canPayOnline' => can_charge($u),
+        'bank' => !empty($bank['clabe']) ? $bank : null,
+    ]);
+});
+
+route('POST', '/p/([A-Za-z0-9]{16})/pay', function ($token) {
+    $c = get_charge_by_token($token);
+    if (!$c) fail('Link no válido', 404);
+    $u = get_user($c['userId']);
+    $st = charge_state($c);
+    if ($st['status'] === 'cancelled') fail('Este cobro fue cancelado.');
+    if ($st['remaining'] <= 0) fail('Este cobro ya está pagado.');
+    $amount = $st['remaining'];
+    if (!empty($c['allowPartial']) && isset(body()['amount'])) {
+        $amount = (int)round(((float)body()['amount']) * 100);
+        if ($amount < 1000) fail('El abono mínimo es de $10.');
+        if ($amount > $st['remaining']) fail('El abono no puede ser mayor a lo pendiente.');
+    }
+    json_out(['url' => charge_checkout($u, $c, $amount)]);
+});
+
+route('POST', '/p/([A-Za-z0-9]{16})/demo-pay', function ($token) {
+    if (!demo_payments()) fail('No disponible', 404);
+    $c = get_charge_by_token($token);
+    if (!$c) fail('Link no válido', 404);
+    $amount = min((int)(body()['amount'] ?? 0), charge_state($c)['remaining']);
+    if ($amount > 0) record_charge_payment($c, $amount, 'demo_' . rid(8), 'en línea');
+    json_out(['ok' => true]);
 });
 
 route('GET', '/admin/payments', function () {
