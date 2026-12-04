@@ -1,6 +1,6 @@
 <?php
 /**
- * Suscripciones de la plataforma: los fotógrafos pagan su plan a Sesiones con la cuenta de Stripe
+ * Suscripciones de la plataforma: los fotógrafos pagan su plan a Focuss con la cuenta de Stripe
  * de la plataforma (la configura el super admin; es distinta de la cuenta de cobro de cada estudio).
  * Stripe cobra solo cada mes/año. El plan se actualiza al volver del pago, con el webhook y, como respaldo, con el cron.
  */
@@ -105,7 +105,7 @@ function billing_checkout(array $u, string $planId, string $cycle): string
                 'currency' => 'mxn',
                 'unit_amount' => $amount,
                 'recurring' => ['interval' => $yearly ? 'year' : 'month'],
-                'product_data' => ['name' => "Sesiones · {$p['name']}"],
+                'product_data' => ['name' => "Focuss · {$p['name']}"],
             ],
         ]],
         'metadata' => ['userId' => $u['id'], 'planId' => $p['id'], 'cycle' => $yearly ? 'yearly' : 'monthly'],
@@ -187,7 +187,7 @@ function billing_cron(): int
         $p = $u['plan'] ?? [];
         if (($p['source'] ?? '') !== 'stripe' || empty($p['subscriptionId']) || in_array($p['status'] ?? '', ['canceled', 'incomplete_expired'], true)) continue;
         if (!empty($p['until']) && strtotime($p['until']) > time() + 3 * 86400) continue;
-        try { sync_subscription($u, $p['subscriptionId']); $n++; } catch (Throwable $e) { error_log('[sesiones] billing cron: ' . $e->getMessage()); }
+        try { sync_subscription($u, $p['subscriptionId']); $n++; } catch (Throwable $e) { error_log('[focuss] billing cron: ' . $e->getMessage()); }
     }
     return $n;
 }

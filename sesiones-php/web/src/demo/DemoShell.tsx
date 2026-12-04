@@ -27,7 +27,7 @@ export function DemoShell() {
 
   useEffect(() => {
     const w = window as Window & { __appNavigate?: (u: string) => void; __appReload?: () => void; __siteOrigin?: string; __currentPath?: string }
-    w.__siteOrigin = 'https://sesiones.site'
+    w.__siteOrigin = 'https://focuss.online'
     w.__appNavigate = (u: string) => navigate(u.replace(/^https?:\/\/[^/]+/, ''))
     w.__appReload = () => window.dispatchEvent(new Event('app:refresh'))
     // Los enlaces internos (<a href="/…">) navegan dentro de la demo.

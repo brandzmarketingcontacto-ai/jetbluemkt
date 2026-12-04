@@ -93,6 +93,7 @@ export function SuperPanel({ initial, plans = [], cronUrl }: { initial: UserRow[
       </div>
 
       <PlatformBilling />
+      <MailAccounts />
 
       {cronUrl && (
         <details className="mt-4 rounded-3xl border border-line p-4 text-sm">
@@ -441,7 +442,7 @@ function CredentialsModal({ creds, onClose }: { creds: Credentials; onClose: () 
 
 type Billing = { connected: boolean; hint: string | null; mode: string | null; hasWebhook: boolean; webhookUrl: string; founderUsed: number; founderSlots: number; subscribers: number; mrr: number }
 
-/** Stripe de la plataforma: aquí cobra Sesiones las suscripciones de los fotógrafos. */
+/** Stripe de la plataforma: aquí cobra Focuss las suscripciones de los fotógrafos. */
 function PlatformBilling() {
   const [b, setB] = useState<Billing | null>(null)
   const [secret, setSecret] = useState('')
@@ -470,11 +471,11 @@ function PlatformBilling() {
     <div className="mt-6 rounded-3xl border border-line p-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <p className="font-semibold">Cobro de suscripciones · Stripe de Sesiones</p>
+          <p className="font-semibold">Cobro de suscripciones · Stripe de Focuss</p>
           <p className="mt-0.5 text-sm text-muted">
             {b.connected
               ? `Conectado (${b.hint}${b.mode === 'test' ? ' · modo prueba' : ''}). Los fotógrafos pagan su plan en "Mi plan".`
-              : 'Pega la clave secreta de la cuenta de Stripe con la que Sesiones cobra los planes. Es distinta de la de tu estudio.'}
+              : 'Pega la clave secreta de la cuenta de Stripe con la que Focuss cobra los planes. Es distinta de la de tu estudio.'}
           </p>
         </div>
         {b.connected && (
@@ -515,6 +516,120 @@ function PlatformBilling() {
           <li>Sin webhook también funciona: el plan se activa al pagar y el cron revisa las renovaciones.</li>
         </ol>
       </details>
+    </div>
+  )
+}
+
+type MailAcc = { from: string; fromName: string; host: string; port: number; user: string; hasPass: boolean; source: 'panel' | 'config' | 'notifications' | 'none'; effective: string | null }
+
+const MAIL_META = {
+  notifications: { title: 'Notificaciones', hint: 'Reservas, recordatorios, galerías y contraseñas.', sample: 'notificaciones' },
+  quotes: { title: 'Cotizaciones', hint: 'Las cotizaciones que los fotógrafos envían a sus clientes (con PDF).', sample: 'cotizaciones' },
+} as const
+
+/** Correos oficiales de la plataforma: se llenan aquí, sin tocar archivos. */
+function MailAccounts() {
+  const [data, setData] = useState<{ accounts: Record<'notifications' | 'quotes', MailAcc>; domain: string } | null>(null)
+  const load = () => fetch('/api/super/mail').then((r) => r.json()).then(setData).catch(() => null)
+  useEffect(() => {
+    void load()
+  }, [])
+  if (!data) return null
+  return (
+    <div className="mt-6 rounded-3xl border border-line p-5">
+      <p className="font-semibold">Correos de la plataforma</p>
+      <p className="mt-0.5 text-sm text-muted">
+        Crea las cuentas en hPanel → Correos y llena los datos. La contraseña se guarda cifrada.
+      </p>
+      <div className="mt-4 grid gap-4 lg:grid-cols-2">
+        {(['notifications', 'quotes'] as const).map((k) => (
+          <MailAccountForm key={k} kind={k} acc={data.accounts[k]} domain={data.domain} onSaved={load} />
+        ))}
+      </div>
+    </div>
+  )
+}
+
+function MailAccountForm({ kind, acc, domain, onSaved }: { kind: 'notifications' | 'quotes'; acc: MailAcc; domain: string; onSaved: () => void }) {
+  const meta = MAIL_META[kind]
+  const [f, setF] = useState({ from: acc.from || `${meta.sample}@${domain || 'focuss.online'}`, fromName: acc.fromName || (kind === 'quotes' ? 'Focuss Cotizaciones' : 'Focuss'), host: acc.host, port: acc.port, user: acc.user, pass: '' })
+  const [testTo, setTestTo] = useState('')
+  const [busy, setBusy] = useState<string | null>(null)
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
+  const call = async (id: string, url: string, method: string, body?: object, okText?: string) => {
+    setBusy(id)
+    setMsg(null)
+    const r = await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined })
+    const out = await r.json().catch(() => ({}))
+    if (!r.ok) setMsg({ ok: false, text: out.error ?? 'Error' })
+    else {
+      if (okText) setMsg({ ok: true, text: okText })
+      if (id === 'save') setF((x) => ({ ...x, pass: '' }))
+      onSaved()
+    }
+    setBusy(null)
+  }
+  const status =
+    acc.source === 'panel'
+      ? `Activo: ${acc.effective}${acc.hasPass ? '' : ' (sin contraseña: usa mail() del servidor)'}`
+      : acc.source === 'config'
+        ? `Usando config.php (${acc.effective})`
+        : acc.source === 'notifications'
+          ? `Sin configurar: sale de ${acc.effective}`
+          : 'Sin configurar'
+  return (
+    <div className="rounded-3xl bg-mist/50 p-4">
+      <div className="flex items-start justify-between gap-2">
+        <div>
+          <p className="text-sm font-semibold">{meta.title}</p>
+          <p className="text-xs text-muted">{meta.hint}</p>
+        </div>
+        <span className={`shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-medium ${acc.source === 'panel' || acc.source === 'config' ? 'bg-ink text-paper' : 'bg-paper text-muted'}`}>
+          {acc.source === 'panel' || acc.source === 'config' ? 'Activo' : 'Pendiente'}
+        </span>
+      </div>
+      <p className="mt-2 text-xs text-muted">{status}</p>
+      <div className="mt-3 grid gap-2 sm:grid-cols-2">
+        <label className="block text-[11px] font-medium text-muted">Correo
+          <input className="input mt-1 bg-paper" placeholder="Correo" value={f.from} onChange={(e) => setF({ ...f, from: e.target.value.trim() })} />
+        </label>
+        <label className="block text-[11px] font-medium text-muted">Nombre que aparece
+          <input className="input mt-1 bg-paper" placeholder="Nombre que aparece" value={f.fromName} onChange={(e) => setF({ ...f, fromName: e.target.value })} />
+        </label>
+        <label className="block text-[11px] font-medium text-muted">Servidor SMTP
+          <input className="input mt-1 bg-paper" placeholder="Servidor SMTP" value={f.host} onChange={(e) => setF({ ...f, host: e.target.value.trim() })} />
+        </label>
+        <label className="block text-[11px] font-medium text-muted">Puerto
+          <select className="input mt-1 bg-paper" value={f.port} onChange={(e) => setF({ ...f, port: Number(e.target.value) })}>
+          <option value={465}>465 · SSL</option>
+          <option value={587}>587 · TLS</option>
+          {![465, 587].includes(f.port) && <option value={f.port}>{f.port}</option>}
+        </select>
+        </label>
+        <label className="block text-[11px] font-medium text-muted">Usuario
+          <input className="input mt-1 bg-paper" placeholder="Usuario (igual al correo)" value={f.user} onChange={(e) => setF({ ...f, user: e.target.value.trim() })} />
+        </label>
+        <label className="block text-[11px] font-medium text-muted">Contraseña
+          <input className="input mt-1 bg-paper" type="password" autoComplete="new-password" placeholder={acc.hasPass ? 'Contraseña guardada ✓' : 'Contraseña del correo'} value={f.pass} onChange={(e) => setF({ ...f, pass: e.target.value })} />
+        </label>
+      </div>
+      <div className="mt-3 flex flex-wrap gap-2">
+        <button className="btn-primary btn-sm h-10" disabled={busy !== null} onClick={() => call('save', '/api/super/mail', 'PUT', { account: kind, ...f }, 'Guardado')}>
+          {busy === 'save' ? <Loader2 className="size-4 animate-spin" /> : 'Guardar'}
+        </button>
+        {acc.source === 'panel' && (
+          <button className="btn-ghost btn-sm h-10" disabled={busy !== null} onClick={() => call('del', `/api/super/mail/${kind}`, 'DELETE')}>
+            Quitar
+          </button>
+        )}
+      </div>
+      <div className="mt-3 flex gap-2">
+        <input className="input h-10 bg-paper text-sm" placeholder="Mandar prueba a…" value={testTo} onChange={(e) => setTestTo(e.target.value.trim())} aria-label="Correo de prueba" />
+        <button className="btn-ghost btn-sm h-10 shrink-0" disabled={busy !== null || !testTo} onClick={() => call('test', '/api/super/mail/test', 'POST', { account: kind, to: testTo }, `Prueba enviada a ${testTo}`)}>
+          {busy === 'test' ? <Loader2 className="size-4 animate-spin" /> : 'Probar'}
+        </button>
+      </div>
+      {msg && <p className={`mt-2 text-xs ${msg.ok ? 'text-ok' : 'text-bad'}`}>{msg.text}</p>}
     </div>
   )
 }

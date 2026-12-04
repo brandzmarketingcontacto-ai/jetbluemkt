@@ -92,7 +92,7 @@ export function HeroVisual() {
       >
         <span className="grid size-6 place-items-center rounded-full bg-paper text-[10px] font-bold text-ink">AR</span>
         <span className="font-mono text-xs">
-          sesiones.site/<span className="font-semibold">ana-foto</span>
+          focuss.online/<span className="font-semibold">ana-foto</span>
         </span>
       </motion.div>
 

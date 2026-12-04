@@ -1,4 +1,4 @@
-# Sesiones (sesiones.site) — versión HTML + PHP para Hostinger
+# Focuss (focuss.online) — versión HTML + PHP para Hostinger
 
 Misma app (tarjeta digital, reservas con o sin pago, entregas con galería, panel y super admin),
 lista para **subir a `public_html`** en un hosting PHP + MySQL.
@@ -16,11 +16,11 @@ sesiones-php/
 1. Descomprime `sesiones-public_html.zip` **dentro de `public_html`** (Administrador de archivos → Subir → Extraer).
    Debe quedar `public_html/index.html`, `public_html/.htaccess`, `public_html/api/…`, `public_html/assets/…`.
 2. Borra cualquier `index.php` / `default.php` viejo que tuviera `public_html`.
-3. Abre `https://sesiones.site/instalar.php` una vez: crea los `.htaccess` (archivos ocultos que algunos
+3. Abre `https://focuss.online/instalar.php` una vez: crea los `.htaccess` (archivos ocultos que algunos
    administradores de archivos no extraen), prueba MySQL y se borra solo.
-4. Abre `https://sesiones.site/api/health` → debe decir `"ok": true`.
+4. Abre `https://focuss.online/api/health` → debe decir `"ok": true`.
    - Error de base de datos → en `api/config.php` cambia `db.host` por el host que muestra hPanel → Bases de datos.
-5. Entra en `https://sesiones.site/entrar` con el usuario `admin` (super admin).
+5. Entra en `https://focuss.online/entrar` con el usuario `admin` (super admin).
 
 Las tablas de MySQL se crean solas en la primera petición.
 
@@ -28,12 +28,17 @@ Las tablas de MySQL se crean solas en la primera petición.
 
 - **Cron (recordatorios):** Super admin → "Recordatorios automáticos" → copiar el comando →
   hPanel → Avanzado → Cron Jobs → cada hora. Envía recordatorios un día antes y avisos de saldos vencidos.
-- **Correo:** crear `notificaciones@sesiones.site` en hPanel → Correos y poner su contraseña en
-  `api/config.php` → `mail.smtp.pass` (ver `config.sample.php`). Sin contraseña se usa `mail()`.
+- **Correo:** crear `notificaciones@focuss.online` y `cotizaciones@focuss.online` en hPanel → Correos y llenarlas en
+  Super admin → "Correos de la plataforma" (SMTP, contraseña cifrada en la base de datos). `config.php` → `mail` queda como respaldo.
+- **Cotizar:** la cotización se manda por WhatsApp, se descarga en PDF (jsPDF, en el navegador) o se envía por correo
+  desde `cotizaciones@` con el PDF adjunto y Reply-To del fotógrafo (máx. 40 al día por fotógrafo).
+- **Pagos sin Stripe:** Perfil → Pagos → "Pagos sin Stripe" (CLABE, tarjeta para depósito en OXXO, WhatsApp). El cliente
+  aparta con anticipo y ve cómo pagar en la confirmación, el link de saldo, los links de cobro y la galería bloqueada.
+- **Links cortos:** cada galería tiene `/g/{7 caracteres}` (tabla `short_links`); el link largo sigue funcionando.
 - **Stripe:** cada fotógrafo pone su clave secreta en Perfil → Pagos (se guarda cifrada con `app_secret`).
 - **Links de cobro:** pestaña Cobros; página pública `/p/{token}` (Stripe del fotógrafo y/o su CLABE). Los pagos se suman a la reserva y a Finanzas.
-- **Suscripciones de la plataforma:** Super admin → "Cobro de suscripciones" (clave de Stripe de Sesiones + secreto del webhook
-  `https://sesiones.site/api/stripe/webhook`). Los fotógrafos pagan en `/admin/plan`; el cron también revisa renovaciones.
+- **Suscripciones de la plataforma:** Super admin → "Cobro de suscripciones" (clave de Stripe de Focuss + secreto del webhook
+  `https://focuss.online/api/stripe/webhook`). Los fotógrafos pagan en `/admin/plan`; el cron también revisa renovaciones.
   Para pruebas locales, `stripe_base` en `config.php` apunta a un Stripe falso.
 - **Calendario:** Perfil → Calendario genera un feed iCal privado (`/api/ical/{usuario}/{token}.ics`).
 - **Avisos al celular:** Web Push (PWA); las llaves VAPID se generan solas en la base de datos.

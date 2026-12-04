@@ -1,11 +1,11 @@
 <?php
 /**
- * Configuración de Sesiones (sesiones.site).
+ * Configuración de Focuss (focuss.online).
  * Copia este archivo como config.php y completa los datos.
  * config.php nunca se sirve al navegador: todas las rutas /api/* pasan por index.php.
  */
 return [
-    'app_url' => 'https://sesiones.site',
+    'app_url' => 'https://focuss.online',
     // Cadena larga y aleatoria para firmar enlaces de archivos.
     'app_secret' => 'CAMBIA-ESTO-POR-UNA-CADENA-LARGA-Y-ALEATORIA',
 
@@ -34,12 +34,12 @@ return [
     //     ['id' => 'fundador', 'name' => 'Fundador', 'monthly' => 89, 'yearly' => 890, 'storageGb' => 100, 'highlight' => true, 'badge' => 'Primeros 50', 'features' => ['Galerías con 100 GB']],
     // ],
 
-    // Correo (opcional). Crea la cuenta notificaciones@sesiones.site en hPanel → Correos y pon su contraseña.
+    // Correo (opcional). Crea la cuenta notificaciones@focuss.online en hPanel → Correos y pon su contraseña.
     // Sin esto no hay "olvidé mi contraseña" ni correos a clientes (todo lo demás funciona).
     'mail' => [
-        'from' => 'notificaciones@sesiones.site',
-        'fromName' => 'Sesiones',
-        'smtp' => ['host' => 'smtp.hostinger.com', 'port' => 465, 'user' => 'notificaciones@sesiones.site', 'pass' => ''],
+        'from' => 'notificaciones@focuss.online',
+        'fromName' => 'Focuss',
+        'smtp' => ['host' => 'smtp.hostinger.com', 'port' => 465, 'user' => 'notificaciones@focuss.online', 'pass' => ''],
     ],
 
     // Solo para pruebas: simula pagos cuando un fotógrafo no tiene Stripe. En producción déjalo en false.
@@ -48,7 +48,7 @@ return [
     // Super admin: entra en /entrar con este usuario (o el correo) y contraseña.
     'superadmin' => [
         'user' => 'admin',
-        'email' => 'admin@sesiones.site',
+        'email' => 'admin@focuss.online',
         'password' => '',
     ],
 ];

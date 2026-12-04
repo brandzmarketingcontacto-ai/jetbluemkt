@@ -18,10 +18,12 @@ import {
 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { WhatsAppIcon } from '@/components/Icons'
+import { FocusMark } from '@/components/Logo'
 import { formatBytes, formatClock } from '@/lib/media'
 import { formatMoney, initials, platform, whatsappUrl } from '@/lib/model'
 import { hardNavigate } from '@/lib/nav'
 import { currentUrl } from '@/lib/nav'
+import { ManualPay, type ManualPayInfo } from '@/views/ManualPay'
 
 export type GalleryFile = {
   id: string
@@ -55,7 +57,7 @@ export function ClientGallery(props: {
   studioAvatar?: string | null
   studioWhatsapp?: string
   ownerHandle?: string
-  paywall?: { balance: number; currency: string; canPayOnline: boolean } | null
+  paywall?: { balance: number; currency: string; canPayOnline: boolean; manual?: ManualPayInfo | null; ref?: string } | null
   extras?: { included: number; price: number; paidCount: number; currency: string; canPayOnline: boolean } | null
 }) {
   const { files, allowDownload } = props
@@ -168,6 +170,7 @@ export function ClientGallery(props: {
 
   const wa = props.studioWhatsapp ? whatsappUrl(props.studioWhatsapp, `Hola, vi mi galería "${props.title}".`) : null
   const [paying, setPaying] = useState<string | null>(null)
+  const [showManual, setShowManual] = useState(false)
   const pay = async (what: 'balance' | 'extras') => {
     setPaying(what)
     try {
@@ -293,6 +296,10 @@ export function ClientGallery(props: {
               <button onClick={() => pay('balance')} disabled={!!paying} className="btn-primary btn-sm shrink-0">
                 {paying === 'balance' ? <Loader2 className="size-4 animate-spin" /> : <Lock className="size-4" />} Pagar ahora
               </button>
+            ) : props.paywall.manual ? (
+              <button onClick={() => setShowManual((v) => !v)} className="btn-primary btn-sm shrink-0">
+                <Lock className="size-4" /> {showManual ? 'Ocultar' : 'Cómo pagar'}
+              </button>
             ) : (
               waPay(`Hola, quiero liquidar el saldo de mi galería "${props.title}".`) && (
                 <a href={waPay(`Hola, quiero liquidar el saldo de mi galería "${props.title}".`)!} target="_blank" rel="noreferrer" className="btn-primary btn-sm shrink-0">
@@ -301,6 +308,19 @@ export function ClientGallery(props: {
               )
             )}
           </div>
+          {showManual && props.paywall.manual && (
+            <div className="mt-3 rounded-2xl border border-line bg-paper p-5 sm:max-w-md">
+              <ManualPay
+                info={props.paywall.manual}
+                amount={props.paywall.balance}
+                currency={props.paywall.currency}
+                concept={`saldo de la galería "${props.title}"`}
+                reference={props.paywall.ref}
+                studioName={props.studioName}
+                whatsappFallback={props.studioWhatsapp}
+              />
+            </div>
+          )}
         </div>
       )}
 
@@ -348,9 +368,7 @@ export function ClientGallery(props: {
           )}
         </div>
         <a href="/" className="flex items-center gap-2 text-xs text-subtle hover:text-muted">
-          <span className="grid size-5 place-items-center rounded-[6px] bg-ink">
-            <span className="size-1.5 rounded-full border-[1.5px] border-paper" />
-          </span>
+          <FocusMark className="size-5" />
           Galería entregada con <span className="font-semibold text-ink">{platform.domain}</span>
         </a>
       </footer>

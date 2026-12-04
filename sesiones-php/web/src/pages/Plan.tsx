@@ -19,7 +19,7 @@ type Data = {
 const mx = (n: number) => `$${n.toLocaleString('es-MX')}`
 const STATUS: Record<string, string> = { active: 'Activa', trialing: 'En prueba', past_due: 'Pago pendiente', canceled: 'Cancelada', unpaid: 'Sin pagar', incomplete: 'Incompleta' }
 
-/** Mi plan: suscribirse a Sesiones con tarjeta (Stripe de la plataforma). */
+/** Mi plan: suscribirse a Focuss con tarjeta (Stripe de la plataforma). */
 export function Plan() {
   useTitle('Mi plan')
   const [sp] = useSearchParams()

@@ -189,7 +189,7 @@ function save_user(array $u): void
 /** Datos públicos (sin correo de acceso, contraseña ni estado interno). */
 function public_profile(array $u): array
 {
-    unset($u['email'], $u['passwordHash'], $u['createdAt'], $u['suspended'], $u['plan'], $u['stripe'], $u['push'], $u['icalToken']);
+    unset($u['email'], $u['passwordHash'], $u['createdAt'], $u['suspended'], $u['plan'], $u['stripe'], $u['push'], $u['icalToken'], $u['quoteMail']);
     return $u;
 }
 
@@ -201,7 +201,8 @@ function visitor_profile(array $u): array
     $p['reviews'] = array_values(array_map(fn($r) => ['name' => $r['name'], 'rating' => $r['rating'], 'text' => $r['text'], 'createdAt' => $r['createdAt']],
         array_filter($u['reviews'] ?? [], fn($r) => !empty($r['approved']))));
     $p['hasOnlinePayments'] = function_exists('can_charge') && can_charge($u);
-    if (!$p['hasOnlinePayments']) $p['settings']['payOptions'] = ['deposit' => false, 'full' => false, 'later' => true];
+    $p['manualPay'] = !$p['hasOnlinePayments'] && function_exists('manual_pay_info') && manual_pay_info($u) !== null;
+    if (!$p['hasOnlinePayments'] && !$p['manualPay']) $p['settings']['payOptions'] = ['deposit' => false, 'full' => false, 'later' => true];
     return $p;
 }
 
@@ -355,8 +356,31 @@ function get_gallery(string $userId, string $id): ?array
     return $r ? dec($r['data']) : null;
 }
 
+/** Código corto (7 caracteres) de una galería; lo crea la primera vez. */
+function gallery_short(array $g): string
+{
+    $r = q('SELECT code FROM short_links WHERE slug = ?', [$g['slug']])->fetch();
+    if ($r) return $r['code'];
+    for ($i = 0; $i < 8; $i++) {
+        $code = rid(7, '23456789abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ');
+        try {
+            q('INSERT INTO short_links (code, slug) VALUES (?, ?)', [$code, $g['slug']]);
+            return $code;
+        } catch (PDOException $e) {
+            $r = q('SELECT code FROM short_links WHERE slug = ?', [$g['slug']])->fetch();
+            if ($r) return $r['code'];
+        }
+    }
+    return $g['slug'];
+}
+
 function get_gallery_by_slug(string $slug): ?array
 {
+    if (preg_match('/^[0-9A-Za-z]{7}$/', $slug)) {
+        $r = q('SELECT slug FROM short_links WHERE code = ?', [$slug])->fetch();
+        if (!$r) return null;
+        $slug = $r['slug'];
+    }
     if (!preg_match('/^[0-9A-Za-z]{12}$/', $slug)) return null;
     $r = q('SELECT data FROM galleries WHERE slug = ?', [$slug])->fetch();
     return $r ? dec($r['data']) : null;

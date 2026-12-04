@@ -44,7 +44,9 @@ export function BookingFlow({
 
   const selected = packageId ? findPackage(services, packageId) : null
   const amountDue = selected ? amountFor(payMode, selected.pkg.price, s.depositPercent) : 0
-  const payNow = amountDue > 0
+  const manual = !profile.hasOnlinePayments && !!profile.manualPay
+  const payNow = amountDue > 0 && !manual
+  const payLater = amountDue > 0 && manual
 
   // Carga horarios disponibles al elegir fecha
   useEffect(() => {
@@ -336,19 +338,21 @@ export function BookingFlow({
 
             {step === 3 && selected && (
               <section>
-                <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">{payNow ? 'Confirma y paga' : 'Confirma tu reserva'}</h1>
+                <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">{payNow ? 'Confirma y paga' : payLater ? 'Aparta tu fecha' : 'Confirma tu reserva'}</h1>
                 <p className="mt-2 text-muted">
                   {payNow
                     ? `Tu horario queda apartado ${s.holdMinutes} min mientras completas el pago.`
-                    : `Tu sesión queda agendada al confirmar. El pago se arregla directamente con ${profile.displayName}.`}
+                    : payLater
+                      ? `Al confirmar te damos los datos para pagar ${payMode === 'full' ? 'el total' : 'el anticipo'} por transferencia, depósito en OXXO o WhatsApp.`
+                      : `Tu sesión queda agendada al confirmar. El pago se arregla directamente con ${profile.displayName}.`}
                 </p>
                 {modes.length > 1 && (
                   <div className={`mt-8 grid gap-3 ${modes.length === 3 ? 'sm:grid-cols-3' : 'sm:grid-cols-2'}`}>
                     {modes.map((mode) => {
                       const meta = {
-                        deposit: [`Anticipo ${s.depositPercent}%`, 'El resto el día de la sesión'],
-                        full: ['Pago total', 'Liquida hoy y olvídate'],
-                        later: ['Pagar después', 'Reserva sin pago en línea'],
+                        deposit: [`Anticipo ${s.depositPercent}%`, manual ? 'Transferencia, OXXO o WhatsApp' : 'El resto el día de la sesión'],
+                        full: ['Pago total', manual ? 'Transferencia, OXXO o WhatsApp' : 'Liquida hoy y olvídate'],
+                        later: ['Pagar después', manual ? 'Reserva sin anticipo' : 'Reserva sin pago en línea'],
                       }[mode]
                       return (
                         <button
@@ -376,7 +380,7 @@ export function BookingFlow({
                 {modes.length === 1 && (
                   <div className="card mt-8 flex items-center justify-between p-6">
                     <div>
-                      <p className="text-sm text-muted">{payNow ? (payMode === 'full' ? 'Pago total' : `Anticipo ${s.depositPercent}%`) : 'Sin pago en línea'}</p>
+                      <p className="text-sm text-muted">{payNow || payLater ? (payMode === 'full' ? 'Pago total' : `Anticipo ${s.depositPercent}%`) : 'Sin pago en línea'}</p>
                       <p className="mt-1 text-3xl font-semibold tracking-tight">{money(amountDue)}</p>
                     </div>
                     <p className="text-right text-sm text-muted">
@@ -390,7 +394,9 @@ export function BookingFlow({
                   <ShieldCheck className="mt-0.5 size-4 shrink-0 text-ink" />
                   {payNow
                     ? 'Pago procesado de forma segura. No guardamos datos de tu tarjeta.'
-                    : 'Recibirás la confirmación con fecha y hora. Si necesitas cambiarla, contacta directamente.'}
+                    : payLater
+                      ? 'Sin tarjeta: pagas directo al estudio y te confirma al recibirlo.'
+                      : 'Recibirás la confirmación con fecha y hora. Si necesitas cambiarla, contacta directamente.'}
                 </div>
               </section>
             )}
@@ -423,7 +429,7 @@ export function BookingFlow({
           ) : (
             <button onClick={pay} disabled={submitting} className="btn-primary h-12 px-7">
               {submitting ? <Loader2 className="size-4 animate-spin" /> : payNow ? <Lock className="size-4" /> : <Check className="size-4" />}
-              {payNow ? `Pagar ${money(amountDue)}` : 'Confirmar reserva'}
+              {payNow ? `Pagar ${money(amountDue)}` : payLater ? 'Apartar y ver cómo pagar' : 'Confirmar reserva'}
             </button>
           )}
         </div>
@@ -490,7 +496,7 @@ export function BookingFlow({
           ) : (
             <button onClick={pay} disabled={submitting} className="btn-primary h-12">
               {submitting ? <Loader2 className="size-4 animate-spin" /> : payNow ? <Lock className="size-4" /> : <Check className="size-4" />}{' '}
-              {payNow ? 'Pagar' : 'Confirmar'}
+              {payNow ? 'Pagar' : payLater ? 'Apartar' : 'Confirmar'}
             </button>
           )}
         </div>

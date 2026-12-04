@@ -95,7 +95,7 @@ export function AdminHome() {
   )
 }
 
-type GalleryCard = { id: string; slug: string; title: string; clientName: string; createdAt: string; published: boolean; hasPin: boolean; photos: number; videos: number; coverUrl: string | null }
+type GalleryCard = { id: string; slug: string; short?: string; title: string; clientName: string; createdAt: string; published: boolean; hasPin: boolean; photos: number; videos: number; coverUrl: string | null }
 
 export function Entregas() {
   useTitle('Entregas')
@@ -144,7 +144,7 @@ export function Entregas() {
                     <span className="flex items-center gap-1"><ImageIcon className="size-3.5" /> {g.photos}</span>
                     <span className="flex items-center gap-1"><Play className="size-3.5" /> {g.videos}</span>
                   </span>
-                  <CopyLink path={`/g/${g.slug}`} compact />
+                  <CopyLink path={`/g/${g.short ?? g.slug}`} compact />
                 </div>
               </div>
             </div>

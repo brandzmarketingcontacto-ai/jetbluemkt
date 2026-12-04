@@ -1,6 +1,7 @@
 
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
+import { siteOrigin } from '@/lib/nav'
 import { AnimatePresence, motion } from 'motion/react'
 import {
   ArrowLeft,
@@ -225,7 +226,7 @@ export function GalleryEditor({
           <a href={`/g/${gallery.slug}`} target="_blank" rel="noreferrer" className="btn-ghost btn-sm">
             Ver como cliente <ArrowUpRight className="size-3.5" />
           </a>
-          <CopyLink path={`/g/${gallery.slug}`} />
+          <CopyLink path={`/g/${gallery.short ?? gallery.slug}`} />
         </div>
       </div>
 
@@ -375,8 +376,8 @@ export function GalleryEditor({
           <div className="card p-5">
             <p className="text-sm font-semibold">Link de entrega</p>
             <div className="mt-3 flex items-center gap-2 rounded-2xl bg-mist p-1.5 pl-4">
-              <code className="min-w-0 flex-1 truncate font-mono text-xs text-muted">/g/{gallery.slug}</code>
-              <CopyLink path={`/g/${gallery.slug}`} compact />
+              <code className="min-w-0 flex-1 truncate font-mono text-xs text-muted">{siteOrigin().replace(/^https?:\/\//, "")}/g/{gallery.short ?? gallery.slug}</code>
+              <CopyLink path={`/g/${gallery.short ?? gallery.slug}`} compact />
             </div>
             <EmailGallery galleryId={gallery.id} defaultEmail={meta.clientEmail} />
             <Toggle

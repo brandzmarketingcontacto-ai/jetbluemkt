@@ -75,7 +75,7 @@ const faqs: [string, string][] = [
   ['¿Mis clientes pueden apartar fecha solos?', 'Sí. Comparten tu link, eligen paquete, fecha y hora libre, y pagan si lo activaste.'],
   ['¿Cómo funcionan los contratos?', 'Usas nuestra plantilla o la tuya. Se llena sola con los datos de la reserva y tu cliente firma con el dedo.'],
   ['¿Se conecta con Google Calendar?', 'Sí. Desde tu perfil copias un link y tus sesiones aparecen en Google Calendar, Apple o Outlook.'],
-  ['¿Cómo cobro en línea?', 'Conectas tu propia cuenta de Stripe y el dinero llega directo a ti. Sesiones no cobra comisión por venta.'],
+  ['¿Cómo cobro en línea?', 'Conectas tu propia cuenta de Stripe y el dinero llega directo a ti. Focuss no cobra comisión por venta.'],
   ['¿Dónde se guardan mis fotos?', 'En almacenamiento en la nube. Tu plan incluye de 5 GB (Gratis) hasta 1 TB (Estudio).'],
 ]
 

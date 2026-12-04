@@ -22,7 +22,7 @@ type Data =
       studioWhatsapp: string
       ownerHandle: string
       favorites: string[]
-      paywall: { balance: number; currency: string; canPayOnline: boolean } | null
+      paywall: { balance: number; currency: string; canPayOnline: boolean; manual?: import('@/views/ManualPay').ManualPayInfo | null; ref?: string } | null
       extras: { included: number; price: number; paidCount: number; currency: string; canPayOnline: boolean } | null
     }
 

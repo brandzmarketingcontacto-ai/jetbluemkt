@@ -38,6 +38,8 @@ export type Booking = {
   /** Solo en la vista pública de la reserva */
   balance?: number
   canPayOnline?: boolean
+  manualPay?: boolean
+  manualPayInfo?: import('@/views/ManualPay').ManualPayInfo | null
   expenses?: Expense[]
   /** Comisión del wedding planner (centavos) y su nombre */
   commission?: number
@@ -64,6 +66,7 @@ export type Gallery = {
   id: string
   userId: string
   slug: string
+  short?: string
   title: string
   clientName: string
   clientEmail?: string | null

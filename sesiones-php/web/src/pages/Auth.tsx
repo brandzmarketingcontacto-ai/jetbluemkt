@@ -37,7 +37,7 @@ export function Registro() {
       <div className="relative hidden overflow-hidden bg-ink p-12 text-paper lg:flex lg:flex-col lg:justify-end">
         <div className="absolute inset-0 opacity-40" style={{ background: 'radial-gradient(60% 50% at 70% 30%, #3a3a3a, transparent), radial-gradient(40% 40% at 20% 80%, #2a2a2a, transparent)' }} />
         <div className="relative">
-          <p className="font-mono text-sm text-paper/50">sesiones.site/</p>
+          <p className="font-mono text-sm text-paper/50">focuss.online/</p>
           <p className="mt-2 text-6xl font-semibold tracking-[-0.04em]">tu-nombre</p>
           <p className="mt-6 max-w-sm text-paper/60">
             Comparte un solo link. Tus clientes eligen paquete, agendan, pagan si lo activas y luego reciben su galería.

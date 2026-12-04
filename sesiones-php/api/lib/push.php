@@ -71,7 +71,7 @@ function vapid_header(string $endpoint): string
     [$priv, $pub] = vapid_keys();
     $p = parse_url($endpoint);
     $aud = $p['scheme'] . '://' . $p['host'] . (isset($p['port']) ? ':' . $p['port'] : '');
-    $sub = config()['mail']['from'] ?? 'notificaciones@sesiones.site';
+    $sub = config()['mail']['from'] ?? 'notificaciones@focuss.online';
     $jwt = b64url(json_encode(['typ' => 'JWT', 'alg' => 'ES256'])) . '.' . b64url(json_encode(['aud' => $aud, 'exp' => time() + 12 * 3600, 'sub' => "mailto:$sub"]));
     openssl_sign($jwt, $sig, $priv, OPENSSL_ALGO_SHA256);
     return 'vapid t=' . $jwt . '.' . b64url(der_to_jose($sig)) . ', k=' . $pub;
@@ -128,10 +128,10 @@ function notify(string $userId, string $type, string $title, string $body = '', 
                 $code = push_send($s, ['title' => $title, 'body' => $body, 'url' => $url, 'tag' => $type]);
                 if ($code === 404 || $code === 410) q('DELETE FROM push_subscriptions WHERE id = ?', [$s['id']]);
             } catch (Throwable $e) {
-                error_log('[sesiones] push: ' . $e->getMessage());
+                error_log('[focuss] push: ' . $e->getMessage());
             }
         }
     } catch (Throwable $e) {
-        error_log('[sesiones] notify: ' . $e->getMessage());
+        error_log('[focuss] notify: ' . $e->getMessage());
     }
 }

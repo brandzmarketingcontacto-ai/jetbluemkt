@@ -136,6 +136,11 @@ function migrate(PDO $pdo): void
         created_at DATETIME NOT NULL,
         INDEX idx_charges_user (user_id)
     ) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+    // Links cortos de galerías: focuss.online/g/Ab3dE7k (7 caracteres) → slug largo.
+    $pdo->exec("CREATE TABLE IF NOT EXISTS short_links (
+        code VARCHAR(10) COLLATE utf8mb4_bin PRIMARY KEY,
+        slug VARCHAR(16) NOT NULL UNIQUE
+    ) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
     $pdo->exec("CREATE TABLE IF NOT EXISTS galleries (
         id VARCHAR(16) PRIMARY KEY,
         user_id VARCHAR(16) NOT NULL,

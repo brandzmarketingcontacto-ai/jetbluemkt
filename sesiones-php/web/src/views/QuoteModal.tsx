@@ -1,13 +1,14 @@
 import { motion } from 'motion/react'
-import { Check, Copy, Loader2, X } from 'lucide-react'
+import { Check, Copy, FileDown, Loader2, Mail, X } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { WhatsAppIcon } from '@/components/Icons'
-import { useApi } from '@/lib/api'
+import { api, useApi } from '@/lib/api'
 import { formatDateLong, nowIn } from '@/lib/dates'
 import { formatDuration, formatMoney, type PublicProfile } from '@/lib/model'
 import { siteOrigin } from '@/lib/nav'
+import { buildQuotePdf, quoteFileName, type QuoteData } from '@/lib/quotePdf'
 
-/** Cotización con plan de abonos, lista para mandar por WhatsApp. */
+/** Cotización con plan de abonos: WhatsApp, PDF o correo (sale de cotizaciones@focuss.online). */
 export function QuoteModal({ onClose }: { onClose: () => void }) {
   const { data } = useApi<{ profile: PublicProfile }>('/api/admin/profile')
   const profile = data?.profile
@@ -19,6 +20,9 @@ export function QuoteModal({ onClose }: { onClose: () => void }) {
   const [deposit, setDeposit] = useState<number | null>(null)
   const [installments, setInstallments] = useState(2)
   const [copied, setCopied] = useState(false)
+  const [email, setEmail] = useState('')
+  const [busy, setBusy] = useState<'pdf' | 'mail' | null>(null)
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
 
   if (!profile) {
     return (
@@ -52,13 +56,60 @@ export function QuoteModal({ onClose }: { onClose: () => void }) {
     `Aparta tu fecha aquí: ${link}`,
   ].join('\n')
 
+  const quote: QuoteData = {
+    studio: { name: profile.displayName, handle: profile.handle, email: profile.contactEmail || undefined, whatsapp: profile.whatsapp || undefined, city: profile.city || undefined },
+    client,
+    service: sel.s.name,
+    pkg: sel.p.name,
+    price: sel.p.price,
+    durationMin: sel.p.durationMin,
+    features: sel.p.features,
+    date,
+    depositPct: pct,
+    deposit: dep,
+    installments,
+    each,
+    rest,
+    currency: profile.settings.currency,
+    link,
+    today,
+  }
+  const downloadPdf = async () => {
+    setBusy('pdf')
+    setMsg(null)
+    try {
+      const doc = await buildQuotePdf(quote)
+      doc.save(quoteFileName(profile.handle, client))
+    } catch {
+      setMsg({ ok: false, text: 'No se pudo generar el PDF.' })
+    }
+    setBusy(null)
+  }
+  const sendEmail = async () => {
+    setBusy('mail')
+    setMsg(null)
+    try {
+      const doc = await buildQuotePdf(quote)
+      const pdf = (doc.output('datauristring') as string).split(',')[1]
+      const out = await api<{ from: string }>('/api/admin/quotes/email', {
+        method: 'POST',
+        body: JSON.stringify({ to: email, clientName: client, packageId: sel.p.id, text, pdf }),
+      })
+      setMsg({ ok: true, text: `Enviada a ${email} desde ${out.from} con el PDF adjunto.` })
+    } catch (e) {
+      setMsg({ ok: false, text: (e as Error).message })
+    }
+    setBusy(null)
+  }
+  const emailOk = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
+
   const digits = phone.replace(/\D/g, '')
   const wa = `https://wa.me/${digits.length >= 8 ? digits : ''}?text=${encodeURIComponent(text)}`
 
   return (
     <Shell onClose={onClose}>
-      <h2 className="text-xl font-semibold tracking-tight">Cotizar por WhatsApp</h2>
-      <p className="mt-1 text-sm text-muted">Arma la cotización con plan de abonos y mándala en un toque.</p>
+      <h2 className="text-xl font-semibold tracking-tight">Cotizar</h2>
+      <p className="mt-1 text-sm text-muted">Arma la cotización con plan de abonos y mándala por WhatsApp, PDF o correo.</p>
       <div className="mt-5 grid grid-cols-2 gap-3">
         <div className="col-span-2">
           <label className="label" htmlFor="q-pkg">Paquete</label>
@@ -77,6 +128,10 @@ export function QuoteModal({ onClose }: { onClose: () => void }) {
         <div>
           <label className="label" htmlFor="q-phone">WhatsApp</label>
           <input id="q-phone" className="input" inputMode="tel" placeholder="+52 81…" value={phone} onChange={(e) => setPhone(e.target.value)} />
+        </div>
+        <div className="col-span-2">
+          <label className="label" htmlFor="q-email">Correo <span className="text-subtle">(para enviarla por correo)</span></label>
+          <input id="q-email" type="email" className="input" placeholder="ana@correo.com" value={email} onChange={(e) => setEmail(e.target.value.trim())} />
         </div>
         <div>
           <label className="label" htmlFor="q-date">Fecha <span className="text-subtle">(opcional)</span></label>
@@ -99,7 +154,16 @@ export function QuoteModal({ onClose }: { onClose: () => void }) {
         </div>
       </div>
       <pre className="mt-4 max-h-56 overflow-y-auto rounded-2xl bg-mist p-4 font-sans text-[13px] leading-relaxed whitespace-pre-wrap text-ink-soft">{text}</pre>
-      <div className="mt-4 flex gap-2">
+      <div className="mt-4 grid grid-cols-2 gap-2">
+        <button onClick={downloadPdf} disabled={busy !== null} className="btn-ghost">
+          {busy === 'pdf' ? <Loader2 className="size-4 animate-spin" /> : <FileDown className="size-4" />} Descargar PDF
+        </button>
+        <button onClick={sendEmail} disabled={busy !== null || !emailOk} className="btn-ghost" title={emailOk ? '' : 'Escribe el correo del cliente'}>
+          {busy === 'mail' ? <Loader2 className="size-4 animate-spin" /> : <Mail className="size-4" />} Enviar por correo
+        </button>
+      </div>
+      {msg && <p className={`mt-2 text-sm ${msg.ok ? 'text-ok' : 'text-bad'}`}>{msg.text}</p>}
+      <div className="mt-2 flex gap-2">
         <button
           onClick={async () => {
             await navigator.clipboard.writeText(text).catch(() => null)
@@ -111,7 +175,7 @@ export function QuoteModal({ onClose }: { onClose: () => void }) {
           {copied ? <Check className="size-4" /> : <Copy className="size-4" />} {copied ? 'Copiado' : 'Copiar'}
         </button>
         <a href={wa} target="_blank" rel="noreferrer" className="btn-primary flex-1">
-          <WhatsAppIcon className="size-4" /> Enviar
+          <WhatsAppIcon className="size-4" /> WhatsApp
         </a>
       </div>
     </Shell>

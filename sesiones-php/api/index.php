@@ -1,6 +1,6 @@
 <?php
 /**
- * API de Sesiones (sesiones.site) — PHP 8 + MySQL + iDrive e2.
+ * API de Focuss (focuss.online) — PHP 8 + MySQL + iDrive e2.
  * Todas las peticiones /api/* llegan aquí (ver .htaccess).
  */
 declare(strict_types=1);
@@ -17,7 +17,7 @@ require __DIR__ . '/lib/charges.php';
 require __DIR__ . '/lib/billing.php';
 
 set_exception_handler(function (Throwable $e) {
-    error_log('[sesiones] ' . $e->getMessage() . ' @ ' . $e->getFile() . ':' . $e->getLine());
+    error_log('[focuss] ' . $e->getMessage() . ' @ ' . $e->getFile() . ':' . $e->getLine());
     json_out(['error' => 'Error del servidor', 'detail' => $e->getMessage()], 500);
 });
 
@@ -169,6 +169,9 @@ function clean_profile(array $in, array $user): array
             'bank' => str_in((array)($in['bankInfo'] ?? []), 'bank', 60),
             'holder' => str_in((array)($in['bankInfo'] ?? []), 'holder', 100),
             'clabe' => preg_replace('/[^0-9 ]/', '', str_in((array)($in['bankInfo'] ?? []), 'clabe', 30)),
+            'oxxoCard' => preg_replace('/[^0-9 ]/', '', str_in((array)($in['bankInfo'] ?? []), 'oxxoCard', 30)),
+            'oxxoBank' => str_in((array)($in['bankInfo'] ?? []), 'oxxoBank', 60),
+            'whatsappPay' => !empty(((array)($in['bankInfo'] ?? []))['whatsappPay']),
         ],
         'partners' => clean_partners($in['partners'] ?? ($user['partners'] ?? [])),
         'planners' => clean_planners($in['planners'] ?? ($user['planners'] ?? [])),
@@ -255,7 +258,8 @@ route('GET', '/health', function () {
         $out['ok'] = false;
         $out['storage'] = ['kind' => storage_kind(), 'error' => $e->getMessage()];
     }
-    $out['mail'] = mail_enabled() ? (empty(config()['mail']['smtp']['pass']) ? 'mail()' : 'smtp') : 'off';
+    $out['mail'] = mail_enabled() ? (empty(mail_cfg()['smtp']['pass']) ? 'mail()' : 'smtp') : 'off';
+    $out['mailQuotes'] = mail_enabled('quotes') ? mail_cfg('quotes')['from'] : 'off';
     $out['php'] = PHP_VERSION;
     json_out($out, $out['ok'] ? 200 : 500);
 });
@@ -306,10 +310,18 @@ route('POST', '/auth/login', function () {
     $u = $id ? get_user_by_email($id) : null;
 
     if ($isSuper && hash_equals((string)$sa['password'], $password)) {
+        // Si el correo del super admin cambió (p. ej. nuevo dominio), se conserva su misma cuenta.
+        if (!$u) foreach ((array)($sa['oldEmails'] ?? []) as $old) {
+            if ($u = get_user_by_email(strtolower((string)$old))) {
+                $u['email'] = $id;
+                save_user($u);
+                break;
+            }
+        }
         if (!$u) {
-            $handle = 'sesiones';
-            foreach (['sesiones', 'sesiones-studio', 'sesiones-admin'] as $h) if (!handle_taken($h)) { $handle = $h; break; }
-            $u = build_user('Sesiones', 'brand', $handle, $id, $password);
+            $handle = 'focuss';
+            foreach (['focuss', 'focuss-studio', 'focuss-admin'] as $h) if (!handle_taken($h)) { $handle = $h; break; }
+            $u = build_user('Focuss', 'brand', $handle, $id, $password);
             insert_user($u);
         } elseif (!password_verify($password, $u['passwordHash'])) {
             $u['passwordHash'] = password_hash($password, PASSWORD_DEFAULT);
@@ -334,7 +346,7 @@ route('POST', '/auth/forgot', function () {
         $u['reset'] = ['hash' => hash('sha256', $token), 'exp' => time() + 3600];
         save_user($u);
         $link = app_url() . "/restablecer?u={$u['id']}&t=$token";
-        mail_send($u['email'], 'Restablece tu contraseña de Sesiones', mail_layout(
+        mail_send($u['email'], 'Restablece tu contraseña de Focuss', mail_layout(
             'Restablece tu contraseña',
             '<p>Recibimos una solicitud para cambiar la contraseña de <b>' . htmlspecialchars($u['displayName']) . '</b>. El link vence en 1 hora.</p><p>Si no fuiste tú, ignora este correo.</p>',
             'Crear contraseña nueva', $link
@@ -450,13 +462,16 @@ route('POST', '/bookings', function () {
 
     $amountDue = amount_for($payMode, (int)$pkg['price'], (int)$u['settings']['depositPercent']);
     $withoutPayment = $payMode === 'later' || $amountDue === 0;
+    // Sin Stripe pero con transferencia/OXXO/WhatsApp: se aparta y el cliente paga por fuera.
+    $manual = !$withoutPayment && !can_charge($u);
     $booking = [
         'id' => new_booking_id($u['id'], $date), 'userId' => $u['id'], 'handle' => $u['handle'], 'createdAt' => now_iso(),
         'serviceId' => $service['id'], 'serviceName' => $service['name'], 'packageId' => $pkg['id'], 'packageName' => $pkg['name'],
         'date' => $date, 'time' => $time, 'durationMin' => (int)$pkg['durationMin'], 'price' => (int)$pkg['price'],
         'currency' => $u['settings']['currency'], 'payMode' => $payMode, 'amountDue' => $amountDue, 'amountPaid' => 0,
-        'status' => $withoutPayment ? 'confirmed' : 'pending', 'client' => $client,
+        'status' => $withoutPayment || $manual ? 'confirmed' : 'pending', 'client' => $client,
     ];
+    if ($manual) $booking['manualPay'] = true;
     if ($planner) {
         $booking['planner'] = $planner['name'];
         $booking['commission'] = (int)$pkg['price'] - $basePrice;
@@ -471,11 +486,12 @@ route('POST', '/bookings', function () {
         }
         save_booking($booking);
         $when = date_label($booking['date']) . ' · ' . $booking['time'];
-        notify($u['id'], 'booking', 'Nueva reserva: ' . $client['name'], "{$service['name']} · {$pkg['name']} — $when", '/admin');
+        notify($u['id'], 'booking', 'Nueva reserva: ' . $client['name'], "{$service['name']} · {$pkg['name']} — $when"
+            . ($manual ? ' · espera su ' . ($payMode === 'deposit' ? 'anticipo' : 'pago') . ' de $' . number_format($amountDue / 100) . ' por transferencia, OXXO o WhatsApp' : ''), '/admin');
     } finally {
         q('SELECT RELEASE_LOCK(?)', [$lock]);
     }
-    if ($withoutPayment) {
+    if ($withoutPayment || $manual) {
         mail_booking_confirmation($u, $booking);
         json_out(['id' => $booking['id'], 'url' => "/{$u['handle']}/confirmado?b={$booking['id']}"]);
     }
@@ -484,7 +500,7 @@ route('POST', '/bookings', function () {
         $url = create_checkout($u, $booking, $amountDue, "{$service['name']} · {$pkg['name']} ($label)", 'reserva',
             "/{$u['handle']}/confirmado?b={$booking['id']}&session_id={SESSION}", "/{$u['handle']}?cancelado=1");
     } catch (Throwable $e) {
-        error_log('[sesiones] checkout: ' . $e->getMessage());
+        error_log('[focuss] checkout: ' . $e->getMessage());
         fail('No se pudo iniciar el pago: ' . $e->getMessage(), 502);
     }
     json_out(['id' => $booking['id'], 'url' => $url]);
@@ -499,13 +515,14 @@ route('GET', '/bookings/([0-9a-z-]+)', function ($id) {
             [, $paid] = confirm_checkout($owner, (string)$_GET['session_id']);
             if ($paid) $b = $paid;
         } catch (Throwable $e) {
-            error_log('[sesiones] confirm: ' . $e->getMessage());
+            error_log('[focuss] confirm: ' . $e->getMessage());
         }
     }
     $pub = $b;
     $pub['amountPaid'] = booking_paid($b);
     $pub['balance'] = max(0, (int)$b['price'] - $pub['amountPaid']);
     $pub['canPayOnline'] = $owner ? can_charge($owner) : false;
+    $pub['manualPayInfo'] = $owner && !$pub['canPayOnline'] ? manual_pay_info($owner) : null;
     unset($pub['client']['email'], $pub['client']['phone'], $pub['client']['notes'], $pub['paymentRef'], $pub['contract'], $pub['payments'], $pub['expenses'], $pub['commission'], $pub['planner']);
     json_out(['booking' => $pub, 'owner' => $owner ? ['handle' => $owner['handle'], 'displayName' => $owner['displayName'], 'timeZone' => $owner['settings']['timeZone']] + profile_images($owner) : null]);
 });
@@ -546,13 +563,13 @@ route('POST', '/bookings/([0-9a-z-]+)/demo-pay', function ($id) {
 
 /* Galería del cliente */
 
-route('GET', '/g/([0-9A-Za-z]{12})', function ($slug) {
+route('GET', '/g/([0-9A-Za-z]{7}|[0-9A-Za-z]{12})', function ($slug) {
     $g = get_gallery_by_slug($slug);
     if (!$g || empty($g['published'])) fail('No encontrada', 404);
     $owner = get_user($g['userId']);
     if (!$owner || !empty($owner['suspended'])) fail('No encontrada', 404);
     start_session();
-    if (!empty($g['pinHash']) && !in_array($slug, $_SESSION['galleries'] ?? [], true)) {
+    if (!empty($g['pinHash']) && !in_array($g['slug'], $_SESSION['galleries'] ?? [], true)) {
         json_out(['locked' => true, 'title' => $g['title'], 'clientName' => $g['clientName']]);
     }
     $booking = !empty($g['bookingId']) ? get_booking($g['bookingId']) : null;
@@ -561,14 +578,14 @@ route('GET', '/g/([0-9A-Za-z]{12})', function ($slug) {
             [$ok, $paid, $meta] = confirm_checkout($owner, (string)$_GET['session_id']);
             if ($ok) {
                 $booking = $paid;
-                if (($meta['kind'] ?? '') === 'extras' && ($meta['gallerySlug'] ?? '') === $slug && !in_array($_GET['session_id'], $g['extrasRefs'] ?? [], true)) {
+                if (($meta['kind'] ?? '') === 'extras' && ($meta['gallerySlug'] ?? '') === $g['slug'] && !in_array($_GET['session_id'], $g['extrasRefs'] ?? [], true)) {
                     $g['extrasPaid'] = (int)($g['extrasPaid'] ?? 0) + (int)($meta['extraCount'] ?? 0);
                     $g['extrasRefs'] = array_merge($g['extrasRefs'] ?? [], [$_GET['session_id']]);
                     save_gallery($g);
                 }
             }
         } catch (Throwable $e) {
-            error_log('[sesiones] confirm galería: ' . $e->getMessage());
+            error_log('[focuss] confirm galería: ' . $e->getMessage());
         }
     }
     if (empty($g['firstViewedAt']) && !(current_user()['id'] ?? null)) {
@@ -594,7 +611,7 @@ route('GET', '/g/([0-9A-Za-z]{12})', function ($slug) {
         'studioName' => $owner['displayName'], 'studioEmail' => $owner['contactEmail'], 'ownerHandle' => $owner['handle'],
         'studioAvatar' => profile_images($owner)['avatarUrl'], 'studioWhatsapp' => $owner['whatsapp'] ?? '',
         'favorites' => array_values($g['favorites'] ?? []),
-        'paywall' => $locked ? ['balance' => $balance, 'currency' => $booking['currency'], 'canPayOnline' => can_charge($owner)] : null,
+        'paywall' => $locked ? ['balance' => $balance, 'currency' => $booking['currency'], 'canPayOnline' => can_charge($owner), 'manual' => can_charge($owner) ? null : manual_pay_info($owner), 'ref' => strtoupper(substr($booking['id'], -8))] : null,
         'extras' => isset($g['includedPhotos']) && $g['includedPhotos'] !== null ? [
             'included' => (int)$g['includedPhotos'], 'price' => (int)($g['extraPrice'] ?? 0), 'paidCount' => (int)($g['extrasPaid'] ?? 0),
             'currency' => $booking['currency'] ?? $owner['settings']['currency'], 'canPayOnline' => $booking ? can_charge($owner) : false,
@@ -603,7 +620,7 @@ route('GET', '/g/([0-9A-Za-z]{12})', function ($slug) {
 });
 
 /** Reseña del cliente desde su galería (el fotógrafo la aprueba antes de mostrarla). */
-route('POST', '/g/([0-9A-Za-z]{12})/review', function ($slug) {
+route('POST', '/g/([0-9A-Za-z]{7}|[0-9A-Za-z]{12})/review', function ($slug) {
     $g = get_gallery_by_slug($slug);
     if (!$g || empty($g['published'])) fail('No encontrada', 404);
     $in = body();
@@ -621,7 +638,7 @@ route('POST', '/g/([0-9A-Za-z]{12})/review', function ($slug) {
 });
 
 /** El cliente paga su saldo o sus fotos extra desde la galería. */
-route('POST', '/g/([0-9A-Za-z]{12})/pay', function ($slug) {
+route('POST', '/g/([0-9A-Za-z]{7}|[0-9A-Za-z]{12})/pay', function ($slug) {
     $g = get_gallery_by_slug($slug);
     if (!$g || empty($g['published'])) fail('No encontrada', 404);
     $owner = get_user($g['userId']);
@@ -639,18 +656,18 @@ route('POST', '/g/([0-9A-Za-z]{12})/pay', function ($slug) {
         $amount = $count * (int)($g['extraPrice'] ?? 0);
         if ($count <= 0 || $amount <= 0) fail('No hay fotos extra por pagar.');
         $url = create_checkout($owner, $b, $amount, "$count fotos extra · {$g['title']}", 'extras', "/g/$slug?session_id={SESSION}", "/g/$slug",
-            ['gallerySlug' => $slug, 'extraCount' => (string)$count]);
+            ['gallerySlug' => $g['slug'], 'extraCount' => (string)$count]);
         json_out(['url' => $url, 'count' => $count, 'amount' => $amount]);
     }
     fail('Opción inválida');
 });
 
 /** El cliente marca o desmarca una foto como favorita (el fotógrafo la ve en su panel). */
-route('POST', '/g/([0-9A-Za-z]{12})/favorite', function ($slug) {
+route('POST', '/g/([0-9A-Za-z]{7}|[0-9A-Za-z]{12})/favorite', function ($slug) {
     $g = get_gallery_by_slug($slug);
     if (!$g || empty($g['published'])) fail('No encontrada', 404);
     start_session();
-    if (!empty($g['pinHash']) && !in_array($slug, $_SESSION['galleries'] ?? [], true)) fail('Galería protegida', 401);
+    if (!empty($g['pinHash']) && !in_array($g['slug'], $_SESSION['galleries'] ?? [], true)) fail('Galería protegida', 401);
     $b = body();
     $fileId = (string)($b['fileId'] ?? '');
     if (!in_array($fileId, array_column($g['files'], 'id'), true)) fail('Archivo no encontrado', 404);
@@ -666,7 +683,7 @@ route('POST', '/g/([0-9A-Za-z]{12})/favorite', function ($slug) {
     json_out(['favorites' => $fav]);
 });
 
-route('POST', '/g/([0-9A-Za-z]{12})/unlock', function ($slug) {
+route('POST', '/g/([0-9A-Za-z]{7}|[0-9A-Za-z]{12})/unlock', function ($slug) {
     $g = get_gallery_by_slug($slug);
     if (!$g || empty($g['published'])) fail('No encontrada', 404);
     $pin = (string)(body()['pin'] ?? '');
@@ -675,7 +692,7 @@ route('POST', '/g/([0-9A-Za-z]{12})/unlock', function ($slug) {
         fail('PIN incorrecto', 401);
     }
     start_session();
-    $_SESSION['galleries'] = array_values(array_unique(array_merge($_SESSION['galleries'] ?? [], [$slug])));
+    $_SESSION['galleries'] = array_values(array_unique(array_merge($_SESSION['galleries'] ?? [], [$g['slug']])));
     json_out(['ok' => true]);
 });
 
@@ -860,7 +877,7 @@ route('GET', '/admin/galleries', function () {
         foreach ($g['files'] as $f) if ($f['id'] === ($g['coverId'] ?? null)) $cover = $f;
         if (!$cover) foreach ($g['files'] as $f) if (!empty($f['thumbKey'])) { $cover = $f; break; }
         $out[] = [
-            'id' => $g['id'], 'slug' => $g['slug'], 'title' => $g['title'], 'clientName' => $g['clientName'],
+            'id' => $g['id'], 'slug' => $g['slug'], 'short' => gallery_short($g), 'title' => $g['title'], 'clientName' => $g['clientName'],
             'createdAt' => $g['createdAt'], 'published' => !empty($g['published']), 'hasPin' => !empty($g['pinHash']),
             'photos' => count(array_filter($g['files'], fn($f) => $f['type'] === 'image')),
             'videos' => count(array_filter($g['files'], fn($f) => $f['type'] === 'video')),
@@ -904,6 +921,7 @@ route('GET', '/admin/galleries/(g[0-9a-z]{10})', function ($id) {
     $meta = $g;
     unset($meta['files'], $meta['pinHash']);
     $meta['hasPin'] = !empty($g['pinHash']);
+    $meta['short'] = gallery_short($g);
     json_out([
         'gallery' => $meta, 'files' => $files,
         'bookingLabel' => $booking ? "{$booking['serviceName']} · {$booking['packageName']} — {$booking['date']}" : null,
@@ -958,7 +976,7 @@ route('POST', '/admin/galleries/(g[0-9a-z]{10})/email', function ($id) {
     $ok = mail_send($to, "Tu galería está lista: {$g['title']}", mail_layout(
         'Tu galería está lista',
         "<p>Hola {$e(explode(' ', $g['clientName'])[0])}, ya puedes ver y descargar tus fotos de <b>{$e($g['title'])}</b>.</p>" . ($g['message'] ? "<p>{$e($g['message'])}</p>" : ''),
-        'Ver mi galería', app_url() . "/g/{$g['slug']}", $e($u['displayName']) . ' · enviado con sesiones.site'
+        'Ver mi galería', app_url() . "/g/" . gallery_short($g), $e($u['displayName']) . ' · enviado con focuss.online'
     ), $u['contactEmail'] ?? null, $u['displayName']);
     if (!$ok) fail('No se pudo enviar el correo. Revisa la configuración de correo.', 502);
     $g['emailedAt'] = now_iso();
@@ -969,7 +987,7 @@ route('POST', '/admin/galleries/(g[0-9a-z]{10})/email', function ($id) {
 route('POST', '/admin/galleries/(g[0-9a-z]{10})/upload', function ($id) {
     $u = require_user();
     $g = gallery_owned($u, $id);
-    try { storage_ensure_cors(); } catch (Throwable $e) { error_log('[sesiones] CORS: ' . $e->getMessage()); }
+    try { storage_ensure_cors(); } catch (Throwable $e) { error_log('[focuss] CORS: ' . $e->getMessage()); }
     $b = body();
     $name = str_in($b, 'name', 255);
     if ($name === '') fail('Archivo inválido');
@@ -1082,7 +1100,7 @@ route('DELETE', '/admin/push/subscribe', function () {
 
 /**
  * Recordatorios automáticos. Configurar en hPanel → Avanzado → Cron Jobs, cada hora:
- *   curl -s "https://sesiones.site/api/cron?key=LA_CLAVE"   (la clave se ve en el panel Super)
+ *   curl -s "https://focuss.online/api/cron?key=LA_CLAVE"   (la clave se ve en el panel Super)
  */
 function cron_key(): string { return substr(hmac_sign('cron'), 0, 24); }
 
@@ -1152,22 +1170,22 @@ route('GET', '/ical/(u[0-9a-z]{10})/([0-9a-z]{24})\.ics', function ($uid, $token
     if (!$u || empty($u['icalToken']) || !hash_equals($u['icalToken'], $token)) fail('No encontrado', 404);
     $tz = $u['settings']['timeZone'];
     $esc = fn($s) => str_replace(["\\", ';', ',', "\n"], ['\\\\', '\;', '\,', '\n'], (string)$s);
-    $lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Sesiones//sesiones.site//ES', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH',
-        'X-WR-CALNAME:' . $esc($u['displayName'] . ' · Sesiones'), "X-WR-TIMEZONE:$tz"];
+    $lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Focuss//focuss.online//ES', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH',
+        'X-WR-CALNAME:' . $esc($u['displayName'] . ' · Focuss'), "X-WR-TIMEZONE:$tz"];
     foreach (list_bookings($u['id']) as $b) {
         if (!in_array($b['status'], ['paid', 'confirmed', 'completed', 'pending'], true)) continue;
         $start = strtotime("{$b['date']} {$b['time']}:00 UTC");
         $fmt = fn($t) => gmdate('Ymd\THis', $t);
         $balance = max(0, (int)$b['price'] - booking_paid($b));
         $desc = "{$b['client']['name']} · {$b['client']['phone']}\n{$b['serviceName']} · {$b['packageName']}" . ($balance ? "\nSaldo: $" . number_format($balance / 100) : "\nLiquidado");
-        array_push($lines, 'BEGIN:VEVENT', "UID:{$b['id']}@sesiones.site", 'DTSTAMP:' . gmdate('Ymd\THis\Z'),
+        array_push($lines, 'BEGIN:VEVENT', "UID:{$b['id']}@focuss.online", 'DTSTAMP:' . gmdate('Ymd\THis\Z'),
             "DTSTART;TZID=$tz:" . $fmt($start), "DTEND;TZID=$tz:" . $fmt($start + $b['durationMin'] * 60),
             'SUMMARY:' . $esc(($b['status'] === 'pending' ? '(Pendiente) ' : '') . "{$b['client']['name']} · {$b['serviceName']}"),
             'DESCRIPTION:' . $esc($desc), 'STATUS:' . ($b['status'] === 'pending' ? 'TENTATIVE' : 'CONFIRMED'), 'END:VEVENT');
     }
     $lines[] = 'END:VCALENDAR';
     header('Content-Type: text/calendar; charset=utf-8');
-    header('Content-Disposition: inline; filename="sesiones.ics"');
+    header('Content-Disposition: inline; filename="focuss.ics"');
     $fold = function (string $l): string {
         $out = '';
         while (strlen($l) > 75) { $c = mb_strcut($l, 0, 74, 'UTF-8'); $out .= $c . "\r\n "; $l = substr($l, strlen($c)); }
@@ -1256,7 +1274,7 @@ route('GET', '/p/([A-Za-z0-9]{16})', function ($token) {
     $u = get_user($c['userId']);
     if (!$u) fail('Link no válido', 404);
     if (!empty($_GET['session_id'])) {
-        try { $c = confirm_charge_checkout($u, $c, (string)$_GET['session_id']); } catch (Throwable $e) { error_log('[sesiones] cobro: ' . $e->getMessage()); }
+        try { $c = confirm_charge_checkout($u, $c, (string)$_GET['session_id']); } catch (Throwable $e) { error_log('[focuss] cobro: ' . $e->getMessage()); }
     }
     if (empty($c['viewedAt'])) {
         $c['viewedAt'] = now_iso();
@@ -1267,7 +1285,8 @@ route('GET', '/p/([A-Za-z0-9]{16})', function ($token) {
         'charge' => charge_out($c, false),
         'studio' => ['displayName' => $u['displayName'], 'handle' => $u['handle'], 'whatsapp' => $u['whatsapp'] ?? ''] + profile_images($u),
         'canPayOnline' => can_charge($u),
-        'bank' => !empty($bank['clabe']) ? $bank : null,
+        'bank' => !empty($bank['clabe']) ? array_intersect_key($bank, ['bank' => 1, 'holder' => 1, 'clabe' => 1]) : null,
+        'manual' => manual_pay_info($u),
     ]);
 });
 
@@ -1296,11 +1315,11 @@ route('POST', '/p/([A-Za-z0-9]{16})/demo-pay', function ($token) {
     json_out(['ok' => true]);
 });
 
-/* Suscripción del fotógrafo a Sesiones */
+/* Suscripción del fotógrafo a Focuss */
 route('GET', '/admin/billing', function () {
     $u = require_user();
     if (!empty($_GET['session_id'])) {
-        try { $u = billing_confirm($u, (string)$_GET['session_id']); } catch (Throwable $e) { error_log('[sesiones] billing confirm: ' . $e->getMessage()); }
+        try { $u = billing_confirm($u, (string)$_GET['session_id']); } catch (Throwable $e) { error_log('[focuss] billing confirm: ' . $e->getMessage()); }
     }
     $p = $u['plan'] ?? [];
     json_out([
@@ -1380,6 +1399,102 @@ route('DELETE', '/super/billing', function () {
     json_out(['ok' => true]);
 });
 
+// ---- Correos de la plataforma (super admin) ----
+route('GET', '/super/mail', function () {
+    require_super();
+    $raw = mail_accounts_raw();
+    $out = [];
+    foreach (MAIL_ACCOUNTS as $k) {
+        $a = $raw[$k] ?? null;
+        $cfg = mail_cfg($k);
+        $out[$k] = [
+            'from' => $a['from'] ?? '', 'fromName' => $a['fromName'] ?? '', 'host' => $a['host'] ?? 'smtp.hostinger.com',
+            'port' => (int)($a['port'] ?? 465), 'user' => $a['user'] ?? '', 'hasPass' => !empty($a['pass']),
+            'source' => $a && !empty($a['from']) ? 'panel' : ($cfg ? ($k === 'notifications' ? 'config' : 'notifications') : 'none'),
+            'effective' => $cfg['from'] ?? null,
+        ];
+    }
+    json_out(['accounts' => $out, 'domain' => parse_url(app_url(), PHP_URL_HOST)]);
+});
+
+route('PUT', '/super/mail', function () {
+    require_super();
+    $in = body();
+    $k = (string)($in['account'] ?? '');
+    if (!in_array($k, MAIL_ACCOUNTS, true)) fail('Cuenta no válida.');
+    $from = strtolower(str_in($in, 'from', 120));
+    if (!filter_var($from, FILTER_VALIDATE_EMAIL)) fail('Escribe un correo válido (ej. cotizaciones@focuss.online).');
+    $host = str_in($in, 'host', 120);
+    if ($host !== '' && !preg_match('/^[a-z0-9.-]+$/i', $host)) fail('Servidor SMTP no válido.');
+    $port = (int)($in['port'] ?? 465);
+    if (!in_array($port, [465, 587, 25, 2525], true)) fail('Puerto no válido (465 o 587).');
+    $raw = mail_accounts_raw();
+    $cur = $raw[$k] ?? [];
+    $pass = (string)($in['pass'] ?? '');
+    $raw[$k] = [
+        'from' => $from, 'fromName' => str_in($in, 'fromName', 80) ?: 'Focuss', 'host' => $host ?: 'smtp.hostinger.com', 'port' => $port,
+        'user' => strtolower(str_in($in, 'user', 120)) ?: $from,
+        'pass' => $pass !== '' ? encrypt_secret($pass) : ($cur['pass'] ?? ''),
+    ];
+    app_setting('mail_accounts', json_encode($raw));
+    json_out(['ok' => true]);
+});
+
+route('DELETE', '/super/mail/(notifications|quotes)', function ($k) {
+    require_super();
+    $raw = mail_accounts_raw();
+    unset($raw[$k]);
+    app_setting('mail_accounts', json_encode($raw));
+    json_out(['ok' => true]);
+});
+
+route('POST', '/super/mail/test', function () {
+    $sa = require_super();
+    $in = body();
+    $k = in_array($in['account'] ?? '', MAIL_ACCOUNTS, true) ? $in['account'] : 'notifications';
+    $to = strtolower(str_in($in, 'to', 200));
+    if (!filter_var($to, FILTER_VALIDATE_EMAIL)) fail('Escribe a qué correo mandar la prueba.');
+    if (!mail_enabled($k)) fail('Primero guarda la cuenta.');
+    try {
+        $ok = mail_send($to, 'Prueba de correo · Focuss', mail_layout('¡Funciona!', '<p>Este correo salió de <b>' . htmlspecialchars(mail_cfg($k)['from']) . '</b>.</p>'), null, null, $k, [], true);
+    } catch (Throwable $e) {
+        fail('No se pudo enviar: ' . $e->getMessage(), 502);
+    }
+    if (!$ok) fail('El servidor no aceptó el correo.', 502);
+    json_out(['ok' => true]);
+});
+
+// ---- Cotizaciones por correo (fotógrafo) ----
+route('POST', '/admin/quotes/email', function () {
+    $u = require_user();
+    $in = body();
+    $to = strtolower(str_in($in, 'to', 200));
+    if (!filter_var($to, FILTER_VALIDATE_EMAIL)) fail('Escribe el correo del cliente.');
+    if (!mail_enabled('quotes')) fail('El correo de cotizaciones aún no está configurado. Mándala por WhatsApp o descarga el PDF.');
+    $text = mb_substr(trim((string)($in['text'] ?? '')), 0, 4000);
+    if ($text === '') fail('La cotización está vacía.');
+    $pdf = null;
+    if (!empty($in['pdf'])) {
+        $pdf = base64_decode((string)$in['pdf'], true);
+        if ($pdf === false || !str_starts_with($pdf, '%PDF') || strlen($pdf) > 4 * 1024 * 1024) fail('PDF no válido.');
+    }
+    // Límite diario para que nadie use el correo de la plataforma para spam.
+    $day = gmdate('Y-m-d');
+    $sent = ($u['quoteMail']['day'] ?? '') === $day ? (int)$u['quoteMail']['count'] : 0;
+    if ($sent >= 40) fail('Llegaste al límite de 40 cotizaciones por correo hoy.', 429);
+    $found = find_package($u['services'], str_in($in, 'packageId', 60));
+    $link = $found ? app_url() . "/{$u['handle']}?paquete={$found[1]['id']}" : app_url() . "/{$u['handle']}";
+    try {
+        $ok = mail_quote($u, $to, str_in($in, 'clientName', 100), $text, $link, $pdf, true);
+    } catch (Throwable $e) {
+        fail('No se pudo enviar el correo. Intenta de nuevo o mándala por WhatsApp.', 502);
+    }
+    if (!$ok) fail('No se pudo enviar el correo.', 502);
+    $u['quoteMail'] = ['day' => $day, 'count' => $sent + 1];
+    save_user($u);
+    json_out(['ok' => true, 'from' => mail_cfg('quotes')['from']]);
+});
+
 route('GET', '/admin/payments', function () {
     $u = require_user();
     json_out(['connected' => !empty($u['stripe']['secret']), 'hint' => $u['stripe']['hint'] ?? null, 'mode' => $u['stripe']['mode'] ?? null, 'demo' => demo_payments()]);
@@ -1423,7 +1538,7 @@ route('POST', '/admin/profile/image', function () {
     $u = require_user();
     $kind = (string)(body()['kind'] ?? '');
     if (!in_array($kind, ['avatar', 'cover', 'package'], true)) fail('Tipo inválido');
-    try { storage_ensure_cors(); } catch (Throwable $e) { error_log('[sesiones] CORS: ' . $e->getMessage()); }
+    try { storage_ensure_cors(); } catch (Throwable $e) { error_log('[focuss] CORS: ' . $e->getMessage()); }
     $key = "profiles/{$u['id']}/$kind-" . rid() . '.webp';
     json_out(['key' => $key, 'uploadUrl' => upload_url($key)]);
 });

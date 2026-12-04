@@ -9,6 +9,7 @@ import { formatDateLong, formatTime } from '@/lib/dates'
 import { formatDuration, formatMoney, initials } from '@/lib/model'
 import type { Booking } from '@/lib/types'
 import { DemoPayForm } from '@/views/DemoPayForm'
+import { ManualPay } from '@/views/ManualPay'
 
 type Owner = { handle: string; displayName: string; timeZone: string; avatarUrl: string | null }
 type Data = { booking: Booking; owner: Owner | null }
@@ -38,6 +39,7 @@ export function Confirmado() {
   const booking = data?.booking
   const owner = data?.owner
   const done = booking && ['paid', 'confirmed', 'completed'].includes(booking.status)
+  const manualDue = booking?.manualPay && booking.manualPayInfo ? Math.max(0, booking.amountDue - (booking.amountPaid || 0)) : 0
 
   useEffect(() => {
     if (booking?.status !== 'pending') return
@@ -71,11 +73,15 @@ export function Confirmado() {
           <div className="card overflow-hidden">
             <div className="p-8 text-center">
               <span className={`mx-auto grid size-16 place-items-center rounded-full ${done ? 'bg-ink text-paper' : 'bg-fog text-ink'}`}>
-                {done ? <Check className="size-7" strokeWidth={2.5} /> : <Clock className="size-7" />}
+                {done && !manualDue ? <Check className="size-7" strokeWidth={2.5} /> : <Clock className="size-7" />}
               </span>
-              <h1 className="mt-6 text-3xl font-semibold tracking-tight">{done ? '¡Sesión agendada!' : 'Pago en proceso'}</h1>
+              <h1 className="mt-6 text-3xl font-semibold tracking-tight">{manualDue ? '¡Fecha apartada!' : done ? '¡Sesión agendada!' : 'Pago en proceso'}</h1>
               <p className="mt-2 text-muted">
-                {done ? `Gracias, ${booking.client.name.split(' ')[0]}. ${owner.displayName} te espera.` : 'Estamos confirmando tu pago…'}
+                {manualDue
+                  ? `Gracias, ${booking.client.name.split(' ')[0]}. Paga ${booking.payMode === 'full' ? 'el total' : 'tu anticipo'} para asegurar tu fecha.`
+                  : done
+                    ? `Gracias, ${booking.client.name.split(' ')[0]}. ${owner.displayName} te espera.`
+                    : 'Estamos confirmando tu pago…'}
               </p>
             </div>
             <dl className="divide-y divide-line border-t border-line text-sm">
@@ -84,7 +90,13 @@ export function Confirmado() {
                 ['Fecha', formatDateLong(booking.date)],
                 ['Hora', `${formatTime(booking.time)} · ${formatDuration(booking.durationMin)}`],
                 ['Pagado', money(booking.amountPaid || 0)],
-                ...(booking.price - booking.amountPaid > 0 && done
+                ...(manualDue
+                  ? [[booking.payMode === 'full' ? 'Total por pagar' : 'Anticipo por pagar', money(manualDue)]]
+                  : []),
+                ...(manualDue && booking.price - booking.amountDue > 0
+                  ? [['Restante el día de la sesión', money(booking.price - booking.amountDue)]]
+                  : []),
+                ...(!manualDue && booking.price - booking.amountPaid > 0 && done
                   ? [[booking.payMode === 'later' ? 'A pagar' : 'Restante el día de la sesión', money(booking.price - booking.amountPaid)]]
                   : []),
                 ['Referencia', booking.id.slice(-8).toUpperCase()],
@@ -95,6 +107,19 @@ export function Confirmado() {
                 </div>
               ))}
             </dl>
+            {manualDue > 0 && booking.manualPayInfo && (
+              <div className="border-t border-line px-6 py-6 sm:px-8">
+                <ManualPay
+                  info={booking.manualPayInfo}
+                  amount={manualDue}
+                  currency={booking.currency}
+                  concept={`${booking.payMode === 'full' ? 'pago' : 'anticipo'} de ${booking.serviceName} (${formatDateLong(booking.date)})`}
+                  reference={booking.id.slice(-8).toUpperCase()}
+                  studioName={owner.displayName}
+                  title={booking.payMode === 'full' ? 'Paga tu sesión' : 'Paga tu anticipo'}
+                />
+              </div>
+            )}
             {done && (booking.balance ?? 0) > 0 && booking.canPayOnline && (
               <div className="flex flex-col items-start justify-between gap-3 border-t border-line px-8 py-5 sm:flex-row sm:items-center">
                 <p className="text-sm text-muted">¿Quieres liquidar tu saldo de <span className="font-semibold text-ink">{money(booking.balance ?? 0)}</span> ahora?</p>
@@ -180,6 +205,15 @@ export function PagarSaldo() {
               <p className="flex items-center gap-2 text-sm font-medium text-ok"><Check className="size-4" /> Esta sesión ya está liquidada. ¡Gracias!</p>
             ) : b.canPayOnline ? (
               <PayBalanceButton bookingId={b.id} />
+            ) : b.manualPayInfo ? (
+              <ManualPay
+                info={b.manualPayInfo}
+                amount={b.balance ?? 0}
+                currency={b.currency}
+                concept={`saldo de ${b.serviceName} (${formatDateLong(b.date)})`}
+                reference={b.id.slice(-8).toUpperCase()}
+                studioName={owner.displayName}
+              />
             ) : (
               <p className="text-sm text-muted">Este estudio aún no recibe pagos en línea. Contáctalo para pagar.</p>
             )}

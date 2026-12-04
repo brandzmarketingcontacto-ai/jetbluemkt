@@ -140,7 +140,7 @@ export function NotificationBell() {
                 )}
                 {pushState === 'ios-install' && (
                   <p className="mt-1 text-xs text-muted">
-                    En iPhone: toca <span className="font-medium text-ink">Compartir → Agregar a inicio</span>, abre Sesiones desde el ícono y activa los avisos aquí.
+                    En iPhone: toca <span className="font-medium text-ink">Compartir → Agregar a inicio</span>, abre Focuss desde el ícono y activa los avisos aquí.
                   </p>
                 )}
                 {pushState === 'denied' && <p className="mt-1 text-xs text-muted">Bloqueaste las notificaciones. Actívalas en los ajustes del navegador para este sitio.</p>}

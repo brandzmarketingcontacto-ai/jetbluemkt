@@ -52,6 +52,6 @@ export function useApi<T>(url: string | null) {
 
 export function useTitle(title: string | undefined) {
   useEffect(() => {
-    if (title) document.title = `${title} · Sesiones`
+    if (title) document.title = `${title} · Focuss`
   }, [title])
 }

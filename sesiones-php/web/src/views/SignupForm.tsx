@@ -86,7 +86,7 @@ export function SignupForm({ initialHandle }: { initialHandle: string }) {
       <div>
         <label className="label" htmlFor="handle">Tu link</label>
         <div className="flex h-12 items-center rounded-2xl border border-line px-4 transition focus-within:border-ink focus-within:ring-4 focus-within:ring-ink/5">
-          <span className="font-mono text-sm text-muted">sesiones.site/</span>
+          <span className="font-mono text-sm text-muted">focuss.online/</span>
           <input
             id="handle"
             className="min-w-0 flex-1 bg-transparent font-mono text-sm outline-none"

@@ -5,7 +5,7 @@ import { ArrowRight } from 'lucide-react'
 import { useState } from 'react'
 import { slugifyHandle } from '@/lib/model'
 
-/** Campo "sesiones.site/[tu-nombre]" que lleva al registro con el link prellenado. */
+/** Campo "focuss.online/[tu-nombre]" que lleva al registro con el link prellenado. */
 export function ClaimHandle({ dark }: { dark?: boolean }) {
   const router = useRouter()
   const [value, setValue] = useState('')
@@ -19,7 +19,7 @@ export function ClaimHandle({ dark }: { dark?: boolean }) {
         dark ? 'border-paper/15 bg-paper/5 focus-within:ring-paper/10' : 'border-line bg-paper focus-within:border-ink focus-within:ring-ink/5'
       }`}
     >
-      <span className={`shrink-0 font-mono text-sm ${dark ? 'text-paper/50' : 'text-muted'}`}>sesiones.site/</span>
+      <span className={`shrink-0 font-mono text-sm ${dark ? 'text-paper/50' : 'text-muted'}`}>focuss.online/</span>
       <input
         value={value}
         onChange={(e) => setValue(slugifyHandle(e.target.value))}

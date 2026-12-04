@@ -1,4 +1,4 @@
-import { Check, Copy, CreditCard, Landmark, Loader2 } from 'lucide-react'
+import { Check, CreditCard, Loader2 } from 'lucide-react'
 import { useState } from 'react'
 import { useParams, useSearchParams } from 'react-router'
 import { WhatsAppIcon } from '@/components/Icons'
@@ -8,12 +8,14 @@ import { formatDateLong } from '@/lib/dates'
 import { formatMoney, initials, platform, whatsappUrl } from '@/lib/model'
 import { hardNavigate } from '@/lib/nav'
 import type { Charge } from '@/lib/types'
+import { ManualPay, type ManualPayInfo } from '@/views/ManualPay'
 
 type Data = {
   charge: Charge
   studio: { displayName: string; handle: string; whatsapp: string; avatarUrl: string | null }
   canPayOnline: boolean
   bank: { bank: string; holder: string; clabe: string } | null
+  manual: ManualPayInfo | null
 }
 
 /** Página pública de un link de cobro: /p/{token} */
@@ -26,13 +28,12 @@ export function ChargePage() {
   const [amount, setAmount] = useState<string | null>(null)
   const [paying, setPaying] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [copied, setCopied] = useState(false)
   if (loading && !data) return <Loading />
   if (!data) return <NotFound title="Link de pago no válido" />
-  const { charge: c, studio, bank } = data
+  const { charge: c, studio } = data
   const money = (n: number) => formatMoney(n, c.currency)
   const value = amount ?? String(c.remaining / 100)
-  const wa = whatsappUrl(studio.whatsapp, `Hola ${studio.displayName}, ya hice mi transferencia de ${c.concept}. Te comparto el comprobante.`)
+  const wa = whatsappUrl(studio.whatsapp, `Hola ${studio.displayName}, quiero pagar ${c.concept}. ¿Cómo te pago?`)
   const done = c.status === 'paid'
   const cancelled = c.status === 'cancelled'
 
@@ -97,48 +98,30 @@ export function ChargePage() {
                   </>
                 )}
 
-                {bank && (
-                  <div className={`rounded-3xl border border-line p-5 ${data.canPayOnline ? 'mt-4' : ''}`}>
-                    <p className="flex items-center gap-2 text-sm font-semibold">
-                      <Landmark className="size-4" /> {data.canPayOnline ? 'O paga por transferencia' : 'Paga por transferencia'}
-                    </p>
-                    <dl className="mt-3 space-y-1.5 text-sm">
-                      {bank.bank && <div className="flex justify-between gap-3"><dt className="text-muted">Banco</dt><dd className="font-medium">{bank.bank}</dd></div>}
-                      {bank.holder && <div className="flex justify-between gap-3"><dt className="text-muted">Titular</dt><dd className="text-right font-medium">{bank.holder}</dd></div>}
-                      <div className="flex items-center justify-between gap-3">
-                        <dt className="text-muted">CLABE</dt>
-                        <dd className="font-mono font-medium">{bank.clabe}</dd>
-                      </div>
-                    </dl>
-                    <div className="mt-4 flex gap-2">
-                      <button
-                        className="btn-ghost btn-sm h-9 flex-1"
-                        onClick={async () => {
-                          await navigator.clipboard.writeText(bank.clabe.replace(/\s/g, '')).catch(() => null)
-                          setCopied(true)
-                          setTimeout(() => setCopied(false), 1400)
-                        }}
-                      >
-                        {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />} {copied ? 'Copiada' : 'Copiar CLABE'}
-                      </button>
+                {data.manual ? (
+                  <div className={data.canPayOnline ? 'mt-5 border-t border-line pt-5' : ''}>
+                    <ManualPay
+                      info={data.manual}
+                      amount={c.remaining}
+                      currency={c.currency}
+                      concept={c.concept}
+                      reference={token.slice(-6).toUpperCase()}
+                      studioName={studio.displayName}
+                      whatsappFallback={studio.whatsapp}
+                      title={data.canPayOnline ? 'O paga sin tarjeta' : 'Cómo pagar'}
+                    />
+                  </div>
+                ) : (
+                  !data.canPayOnline && (
+                    <p className="rounded-2xl bg-mist p-4 text-sm text-muted">
+                      Contacta a {studio.displayName} para pagar.
                       {wa && (
-                        <a href={wa} target="_blank" rel="noreferrer" className="btn-ghost btn-sm h-9 flex-1">
-                          <WhatsAppIcon className="size-3.5" /> Mandar comprobante
+                        <a href={wa} target="_blank" rel="noreferrer" className="mt-3 flex items-center gap-2 font-medium text-ink">
+                          <WhatsAppIcon className="size-4" /> Escribir por WhatsApp
                         </a>
                       )}
-                    </div>
-                  </div>
-                )}
-
-                {!data.canPayOnline && !bank && (
-                  <p className="rounded-2xl bg-mist p-4 text-sm text-muted">
-                    Contacta a {studio.displayName} para pagar.
-                    {wa && (
-                      <a href={wa} target="_blank" rel="noreferrer" className="mt-3 flex items-center gap-2 font-medium text-ink">
-                        <WhatsAppIcon className="size-4" /> Escribir por WhatsApp
-                      </a>
-                    )}
-                  </p>
+                    </p>
+                  )
                 )}
               </div>
             )}

@@ -31,11 +31,29 @@ function stripe_key(array $u): ?string
 
 function can_charge(array $u): bool { return (bool)stripe_key($u) || demo_payments(); }
 
-/** Opciones de pago reales: sin Stripe solo "sin pago". */
+/**
+ * Pagos sin Stripe: transferencia (CLABE), depósito en OXXO a tarjeta y/o
+ * coordinar por WhatsApp. Devuelve lo que el cliente puede ver, o null.
+ */
+function manual_pay_info(array $u): ?array
+{
+    $b = $u['bankInfo'] ?? [];
+    $clabe = preg_replace('/\D/', '', (string)($b['clabe'] ?? ''));
+    $card = preg_replace('/\D/', '', (string)($b['oxxoCard'] ?? ''));
+    $wa = !empty($b['whatsappPay']) ? preg_replace('/[^\d+]/', '', (string)($u['whatsapp'] ?? '')) : '';
+    $info = [
+        'bank' => strlen($clabe) >= 16 ? ['bank' => (string)($b['bank'] ?? ''), 'holder' => (string)($b['holder'] ?? ''), 'clabe' => $clabe] : null,
+        'oxxo' => strlen($card) >= 15 ? ['card' => $card, 'bank' => (string)($b['oxxoBank'] ?? ''), 'holder' => (string)($b['holder'] ?? '')] : null,
+        'whatsapp' => strlen(preg_replace('/\D/', '', $wa)) >= 8 ? $wa : null,
+    ];
+    return $info['bank'] || $info['oxxo'] || $info['whatsapp'] ? $info : null;
+}
+
+/** Opciones de pago reales: con Stripe o con pagos manuales se respetan; si no, solo "sin pago". */
 function pay_modes_for(array $u): array
 {
     $modes = enabled_pay_modes($u['settings']);
-    if (!can_charge($u)) return ['later'];
+    if (!can_charge($u) && !manual_pay_info($u)) return ['later'];
     return $modes;
 }
 

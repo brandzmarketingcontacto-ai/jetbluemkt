@@ -46,7 +46,7 @@ const ana: User = {
     { id: 'r00000002', name: 'Lucía y Marco', rating: 5, text: 'Puntuales, creativos y la entrega fue rapidísima. Ya agendamos la de nuestra boda.', createdAt: '2026-11-15T18:00:00.000Z', approved: true },
     { id: 'r00000003', name: 'Sofía Leal', rating: 4, text: 'Muy lindas fotos, solo tardamos un poco en encontrar el lugar.', createdAt: '2026-12-01T18:00:00.000Z', approved: false },
   ],
-  email: 'admin@sesiones.site',
+  email: 'admin@focuss.online',
   password: 'demo',
   createdAt: '2026-11-01T10:00:00.000Z',
   isSuper: true,
@@ -214,6 +214,11 @@ const ownGallery = (id: string) => galleries.find((g) => g.id === id && g.userId
 
 type Handler = (m: RegExpMatchArray, body: Json, q: URLSearchParams) => unknown
 const routes: [string, RegExp, Handler][] = []
+const DEMO_MANUAL = {
+  bank: { bank: 'BBVA', holder: 'Retratos Con Amor', clabe: '012580001234567891' },
+  oxxo: { card: '4152313800112233', bank: 'BBVA', holder: 'Retratos Con Amor' },
+  whatsapp: '+528112345678',
+}
 const route = (method: string, re: string, h: Handler) => routes.push([method, new RegExp(`^${re}$`), h])
 
 const PLANS = [
@@ -351,7 +356,7 @@ route('POST', '/bookings/([0-9a-z-]+)/demo-pay', (m) => {
 
 /* Galería del cliente */
 route('GET', '/g/([0-9A-Za-z]+)', (m) => {
-  const g = galleries.find((x) => x.slug === m[1] && x.published) ?? fail('No encontrada', 404)
+  const g = galleries.find((x) => (x.slug === m[1] || x.slug.slice(0, 7) === m[1]) && x.published) ?? fail('No encontrada', 404)
   const o = users.find((u) => u.id === g.userId)!
   return {
     locked: false,
@@ -443,7 +448,7 @@ route('POST', '/admin/notifications/read', () => {
   return { ok: true }
 })
 route('GET', '/push/key', () => ({ key: null }))
-route('POST', '/admin/push/subscribe', () => fail('En la vista previa no se pueden activar avisos al celular. En sesiones.site sí.'))
+route('POST', '/admin/push/subscribe', () => fail('En la vista previa no se pueden activar avisos al celular. En focuss.online sí.'))
 let stripe: { connected: boolean; hint: string | null; mode: string | null } = { connected: true, hint: 'sk_test_…4242', mode: 'test' }
 route('GET', '/admin/payments', () => ({ ...stripe, demo: true }))
 route('PUT', '/admin/payments', (_m, b) => {
@@ -469,7 +474,7 @@ route('DELETE', '/admin/reviews/(r[0-9a-z]+)', (m) => {
 let icalUrl: string | null = null
 route('GET', '/admin/ical', () => ({ url: icalUrl }))
 route('POST', '/admin/ical', () => {
-  icalUrl = `https://sesiones.site/api/ical/${needUser().id}/${rid(24)}.ics`
+  icalUrl = `https://focuss.online/api/ical/${needUser().id}/${rid(24)}.ics`
   return { url: icalUrl }
 })
 route('POST', '/auth/forgot', () => ({ ok: true, mail: true }))
@@ -503,7 +508,7 @@ const chargeOut = (c: DemoCharge) => {
     paid,
     remaining,
     status: c.status === 'cancelled' ? 'cancelled' : remaining <= 0 ? 'paid' : paid ? 'partial' : 'open',
-    url: `https://sesiones.site/p/${c.token}`,
+    url: `https://focuss.online/p/${c.token}`,
     bookingLabel: bk ? `${bk.serviceName} · ${bk.packageName}` : undefined,
   }
 }
@@ -547,17 +552,28 @@ route('GET', '/p/([A-Za-z0-9]+)', (m) => {
   const c = charges.find((x) => x.token === m[1]) ?? fail('Link no válido', 404)
   const { payments: _p, ...rest } = chargeOut(c)
   void _p
-  return { charge: rest, studio: { displayName: ana.displayName, handle: ana.handle, whatsapp: ana.whatsapp, avatarUrl: url(ana.avatarKey) }, canPayOnline: true, bank: { bank: 'BBVA', holder: 'Retratos Con Amor', clabe: '012 580 00123456789 1' } }
+  return { charge: rest, studio: { displayName: ana.displayName, handle: ana.handle, whatsapp: ana.whatsapp, avatarUrl: url(ana.avatarKey) }, canPayOnline: true, bank: { bank: 'BBVA', holder: 'Retratos Con Amor', clabe: '012 580 00123456789 1' }, manual: DEMO_MANUAL }
 })
-route('POST', '/p/([A-Za-z0-9]+)/pay', () => fail('En la vista previa no se cobra. En sesiones.site abre el pago de Stripe.'))
+route('POST', '/p/([A-Za-z0-9]+)/pay', () => fail('En la vista previa no se cobra. En focuss.online abre el pago de Stripe.'))
 
-/* Suscripción a Sesiones */
+/* Suscripción a Focuss */
 route('GET', '/admin/billing', () => ({
   plan: planInfo(needUser().id), enabled: true, founderLeft: 37, subscription: null, usageBytes: usage(needUser().id),
   plans: PLANS.filter((p) => p.monthly > 0),
 }))
-route('POST', '/admin/billing/checkout', () => fail('En la vista previa no se cobra. En sesiones.site abre el pago con tarjeta de Stripe.'))
-route('GET', '/super/billing', () => ({ connected: true, hint: 'sk_live_…9f2a', mode: 'live', hasWebhook: true, webhookUrl: 'https://sesiones.site/api/stripe/webhook', founderUsed: 13, founderSlots: 50, subscribers: 21, mrr: 278700 }))
+route('POST', '/admin/billing/checkout', () => fail('En la vista previa no se cobra. En focuss.online abre el pago con tarjeta de Stripe.'))
+route('GET', '/super/mail', () => ({
+  domain: 'focuss.online',
+  accounts: {
+    notifications: { from: 'notificaciones@focuss.online', fromName: 'Focuss', host: 'smtp.hostinger.com', port: 465, user: '', hasPass: true, source: 'panel', effective: 'notificaciones@focuss.online' },
+    quotes: { from: '', fromName: '', host: 'smtp.hostinger.com', port: 465, user: '', hasPass: false, source: 'notifications', effective: 'notificaciones@focuss.online' },
+  },
+}))
+route('PUT', '/super/mail', () => ({ ok: true }))
+route('DELETE', '/super/mail/(notifications|quotes)', () => ({ ok: true }))
+route('POST', '/super/mail/test', () => fail('En la vista previa no se mandan correos. En focuss.online sí.'))
+route('POST', '/admin/quotes/email', () => fail('En la vista previa no se mandan correos. En focuss.online sale de cotizaciones@focuss.online con el PDF.'))
+route('GET', '/super/billing', () => ({ connected: true, hint: 'sk_live_…9f2a', mode: 'live', hasWebhook: true, webhookUrl: 'https://focuss.online/api/stripe/webhook', founderUsed: 13, founderSlots: 50, subscribers: 21, mrr: 278700 }))
 route('PUT', '/super/billing', () => ({ ok: true }))
 
 const contracts = new Map<string, string>()
@@ -615,6 +631,7 @@ route('GET', '/admin/galleries', () => {
         return {
           id: g.id,
           slug: g.slug,
+          short: g.slug.slice(0, 7),
           title: g.title,
           clientName: g.clientName,
           createdAt: g.createdAt,
@@ -656,7 +673,7 @@ route('GET', '/admin/galleries/(g[0-9a-z]+)', (m) => {
   const bk = g.bookingId ? bookings.find((x) => x.id === g.bookingId) : null
   const { files, pinHash, ...meta } = g
   return {
-    gallery: { ...meta, hasPin: !!pinHash },
+    gallery: { ...meta, short: g.slug.slice(0, 7), hasPin: !!pinHash },
     files: files.map((f) => ({ ...f, thumbUrl: url(f.thumbKey) ?? (f.type === 'image' ? url(f.key) : null) })),
     bookingLabel: bk ? `${bk.serviceName} · ${bk.packageName} — ${bk.date}` : null,
   }

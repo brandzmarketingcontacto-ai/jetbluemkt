@@ -1,6 +1,6 @@
 {
-  "name": "Sesiones",
-  "short_name": "Sesiones",
+  "name": "Focuss",
+  "short_name": "Focuss",
   "description": "Agenda, cobros, contratos y entregas para fotógrafos y videógrafos.",
   "start_url": "/admin",
   "scope": "/",

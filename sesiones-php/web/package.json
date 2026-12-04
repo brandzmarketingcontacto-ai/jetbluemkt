@@ -12,6 +12,7 @@
   "dependencies": {
     "client-zip": "^2.5.1",
     "geist": "^1.9.2",
+    "jspdf": "^2.5.2",
     "lucide-react": "^1.80.0",
     "motion": "^12.43.0",
     "react": "^19.3.1",

@@ -1,7 +1,7 @@
 <?php
 /**
- * Instalador de Sesiones para Hostinger.
- * Abre https://sesiones.site/instalar.php UNA vez después de subir los archivos.
+ * Instalador de Focuss para Hostinger.
+ * Abre https://focuss.online/instalar.php UNA vez después de subir los archivos.
  * Crea los .htaccess (archivos ocultos que algunos administradores de archivos no extraen),
  * revisa la conexión y se borra solo.
  */
@@ -11,7 +11,7 @@ header('Content-Type: text/html; charset=utf-8');
 $root = __DIR__;
 $files = [
     '.htaccess' => <<<'HT'
-# Sesiones — sesiones.site (generado por instalar.php)
+# Focuss — focuss.online (generado por instalar.php)
 Options -Indexes
 DirectoryIndex index.html
 
@@ -89,7 +89,7 @@ if ($ok) @unlink(__FILE__);
 <!doctype html>
 <html lang="es">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Instalar Sesiones</title>
+<title>Instalar Focuss</title>
 <body style="font-family: system-ui, sans-serif; max-width: 560px; margin: 60px auto; padding: 0 20px; color: #0a0a0a">
   <h1 style="font-size: 28px; letter-spacing: -0.02em"><?= $ok ? 'Listo ✓' : 'Falta algo' ?></h1>
   <ul style="list-style: none; padding: 0; line-height: 2">

@@ -55,6 +55,8 @@ export function ProfileEditor({
   isNew: boolean
 }) {
   const [p, setP] = useState(initial)
+  const setBank = (patch: Partial<NonNullable<PublicProfile['bankInfo']>>) =>
+    setP((cur) => ({ ...cur, bankInfo: { bank: '', holder: '', clabe: '', ...cur.bankInfo, ...patch } }))
   const [base, setBase] = useState(initial)
   const [imgs, setImgs] = useState(images)
   const [uploading, setUploading] = useState<string | null>(null)
@@ -401,19 +403,40 @@ export function ProfileEditor({
             </div>
             <StripeConnect />
             <div className="mt-5 rounded-3xl border border-line p-4">
-              <p className="text-sm font-semibold">Datos para transferencia</p>
-              <p className="mt-0.5 text-xs text-muted">Aparecen en tus links de cobro para que te paguen por SPEI. Opcional.</p>
-              <div className="mt-3 grid gap-3 sm:grid-cols-3">
+              <p className="text-sm font-semibold">Pagos sin Stripe</p>
+              <p className="mt-0.5 text-xs text-muted">
+                Si no conectas Stripe, tus clientes pueden apartar con anticipo y pagarte por transferencia, depósito en OXXO o WhatsApp. Tú marcas el pago como recibido.
+              </p>
+              <div className="mt-4 grid gap-3 sm:grid-cols-3">
                 <Field label="Banco">
-                  <input className="input" value={p.bankInfo?.bank ?? ''} onChange={(e) => setP({ ...p, bankInfo: { bank: e.target.value, holder: p.bankInfo?.holder ?? '', clabe: p.bankInfo?.clabe ?? '' } })} placeholder="BBVA" />
+                  <input className="input" value={p.bankInfo?.bank ?? ''} onChange={(e) => setBank({ bank: e.target.value })} placeholder="BBVA" />
                 </Field>
                 <Field label="Titular">
-                  <input className="input" value={p.bankInfo?.holder ?? ''} onChange={(e) => setP({ ...p, bankInfo: { bank: p.bankInfo?.bank ?? '', holder: e.target.value, clabe: p.bankInfo?.clabe ?? '' } })} placeholder="Nombre completo" />
+                  <input className="input" value={p.bankInfo?.holder ?? ''} onChange={(e) => setBank({ holder: e.target.value })} placeholder="Nombre completo" />
                 </Field>
-                <Field label="CLABE">
-                  <input className="input font-mono" inputMode="numeric" value={p.bankInfo?.clabe ?? ''} onChange={(e) => setP({ ...p, bankInfo: { bank: p.bankInfo?.bank ?? '', holder: p.bankInfo?.holder ?? '', clabe: e.target.value.replace(/[^0-9 ]/g, '') } })} placeholder="18 dígitos" />
+                <Field label="CLABE (transferencia)">
+                  <input className="input font-mono" inputMode="numeric" value={p.bankInfo?.clabe ?? ''} onChange={(e) => setBank({ clabe: e.target.value.replace(/[^0-9 ]/g, '') })} placeholder="18 dígitos" />
                 </Field>
               </div>
+              <div className="mt-3 grid gap-3 sm:grid-cols-3">
+                <div className="sm:col-span-2">
+                  <Field label="Tarjeta para depósito en OXXO">
+                    <input className="input font-mono" inputMode="numeric" value={p.bankInfo?.oxxoCard ?? ''} onChange={(e) => setBank({ oxxoCard: e.target.value.replace(/[^0-9 ]/g, '') })} placeholder="16 dígitos de tu tarjeta de débito" />
+                  </Field>
+                </div>
+                <Field label="Banco de la tarjeta">
+                  <input className="input" value={p.bankInfo?.oxxoBank ?? ''} onChange={(e) => setBank({ oxxoBank: e.target.value })} placeholder="Spin, BBVA, Nu…" />
+                </Field>
+              </div>
+              <label className="mt-4 flex cursor-pointer items-start gap-3 text-sm">
+                <input type="checkbox" className="mt-0.5 size-4 accent-ink" checked={!!p.bankInfo?.whatsappPay} onChange={(e) => setBank({ whatsappPay: e.target.checked })} />
+                <span>
+                  <span className="font-medium">Coordinar pagos por WhatsApp</span>
+                  <span className="block text-xs text-muted">
+                    {p.whatsapp ? `Tus clientes te escriben al ${p.whatsapp} para pagar o mandar su comprobante.` : 'Agrega tu WhatsApp en Contacto para usarlo.'}
+                  </span>
+                </span>
+              </label>
             </div>
             <p className="mt-4 text-xs text-muted">
               {payModesOn.length === 1 && payModesOn[0] === 'later'

@@ -1,4 +1,4 @@
-# Sesiones — sesiones.site (Hostinger, public_html)
+# Focuss — focuss.online (Hostinger, public_html)
 # /api/*  → api/index.php (PHP + MySQL)
 # Archivos que existen (assets, íconos) → se sirven tal cual
 # Cualquier otra ruta (/tu-link, /admin, /entrar, /g/…) → index.html

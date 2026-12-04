@@ -1,4 +1,4 @@
-/* Sesiones — service worker: muestra avisos push y abre la app al tocarlos. */
+/* Focuss — service worker: muestra avisos push y abre la app al tocarlos. */
 self.addEventListener('install', () => self.skipWaiting())
 self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()))
 
@@ -7,10 +7,10 @@ self.addEventListener('push', (event) => {
   try {
     data = event.data ? event.data.json() : {}
   } catch (e) {
-    data = { title: 'Sesiones', body: event.data ? event.data.text() : '' }
+    data = { title: 'Focuss', body: event.data ? event.data.text() : '' }
   }
   event.waitUntil(
-    self.registration.showNotification(data.title || 'Sesiones', {
+    self.registration.showNotification(data.title || 'Focuss', {
       body: data.body || '',
       icon: '/icon-192.png',
       badge: '/icon-192.png',

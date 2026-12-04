@@ -4,8 +4,8 @@
  */
 
 export const platform = {
-  name: 'Sesiones',
-  domain: 'sesiones.site',
+  name: 'Focuss',
+  domain: 'focuss.online',
   tagline: 'Agenda, cobra y entrega. Todo desde tu link.',
   locale: 'es-MX',
 }
@@ -70,12 +70,13 @@ export type PublicProfile = {
   planners?: { name: string; code: string; percent: number }[]
   /** Indica si el fotógrafo cobra en línea (Stripe) */
   hasOnlinePayments?: boolean
+  manualPay?: boolean
   /** Socios y su porcentaje de la ganancia */
   partners?: { name: string; percent: number }[]
   /** Plantilla del contrato (vacío = plantilla por defecto) */
   contractTemplate?: string
   /** Datos para pagos por transferencia (se muestran en los links de cobro) */
-  bankInfo?: { bank: string; holder: string; clabe: string }
+  bankInfo?: { bank: string; holder: string; clabe: string; oxxoCard?: string; oxxoBank?: string; whatsappPay?: boolean }
   /** Reseñas de clientes (el público solo ve las aprobadas) */
   reviews?: Review[]
   /** Número de WhatsApp con lada internacional, ej. +52 55 1234 5678 */
