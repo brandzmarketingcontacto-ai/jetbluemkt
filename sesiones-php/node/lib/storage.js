@@ -166,27 +166,29 @@ export async function storageDeletePrefix(prefix) {
   }
 }
 
-/** Crea la regla CORS del bucket si no tiene ninguna. */
+/**
+ * Regla CORS del bucket: permite subir desde el navegador en el dominio de la app.
+ * Si el bucket ya tiene una regla pero no incluye este dominio (p. ej. se cambió de dominio), lo agrega
+ * conservando los orígenes que ya tenía.
+ */
 export async function storageEnsureCors() {
   if (storageKind() === 'local') return 'skipped'
-  const [status, b] = await s3Request('GET', '', { cors: '' })
-  if (status === 200 && b.includes('<CORSRule>')) return 'ok'
   const origin = appUrl()
-  let host = ''
-  let scheme = 'https'
+  const need = [origin]
   try {
     const u = new URL(origin)
-    host = u.hostname
-    scheme = u.protocol.replace(':', '')
+    if (!u.hostname.startsWith('www.')) need.push(`${u.protocol}//www.${u.hostname}`)
   } catch {}
-  const origins = [origin]
-  if (host && !host.startsWith('www.')) origins.push(`${scheme}://www.${host}`)
+  const [status, b] = await s3Request('GET', '', { cors: '' })
+  const current = status === 200 ? [...b.matchAll(/<AllowedOrigin>([\s\S]*?)<\/AllowedOrigin>/g)].map((m) => xmlDecode(m[1].trim())) : []
+  if (status === 200 && need.every((o) => current.includes(o) || current.includes('*'))) return 'ok'
+  const origins = [...new Set([...need, ...current])]
   const xml = '<CORSConfiguration><CORSRule>' + origins.map((o) => `<AllowedOrigin>${xmlEsc(o)}</AllowedOrigin>`).join('') +
     '<AllowedMethod>GET</AllowedMethod><AllowedMethod>PUT</AllowedMethod><AllowedMethod>HEAD</AllowedMethod>' +
     '<AllowedHeader>*</AllowedHeader><ExposeHeader>ETag</ExposeHeader><ExposeHeader>Content-Length</ExposeHeader>' +
     '<MaxAgeSeconds>3600</MaxAgeSeconds></CORSRule></CORSConfiguration>'
   const [st] = await s3Request('PUT', '', { cors: '' }, xml, { 'Content-MD5': crypto.createHash('md5').update(xml).digest('base64'), 'Content-Type': 'application/xml' })
-  return st === 200 ? 'created' : `error ${st}`
+  return st === 200 ? (current.length ? 'updated' : 'created') : `error ${st}`
 }
 
 const MIME = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', gif: 'image/gif', avif: 'image/avif', heic: 'image/heic', mp4: 'video/mp4', mov: 'video/quicktime', webm: 'video/webm', m4v: 'video/x-m4v', pdf: 'application/pdf', zip: 'application/zip' }

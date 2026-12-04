@@ -183,19 +183,25 @@ function storage_delete_prefix(string $prefix): void
 function storage_ensure_cors(): string
 {
     if (storage_kind() === 'local') return 'skipped';
-    [$status, $body] = s3_request('GET', '', ['cors' => '']);
-    if ($status === 200 && str_contains($body, '<CORSRule>')) return 'ok';
     $origin = app_url();
     $host = parse_url($origin, PHP_URL_HOST);
-    $origins = [$origin];
-    if ($host && !str_starts_with($host, 'www.')) $origins[] = parse_url($origin, PHP_URL_SCHEME) . '://www.' . $host;
+    $need = [$origin];
+    if ($host && !str_starts_with($host, 'www.')) $need[] = parse_url($origin, PHP_URL_SCHEME) . '://www.' . $host;
+    [$status, $body] = s3_request('GET', '', ['cors' => '']);
+    $current = [];
+    if ($status === 200 && preg_match_all('#<AllowedOrigin>(.*?)</AllowedOrigin>#s', $body, $m)) {
+        $current = array_map(fn($o) => html_entity_decode(trim($o), ENT_XML1 | ENT_QUOTES, 'UTF-8'), $m[1]);
+    }
+    // Si el bucket ya permite este dominio, listo; si tiene otra regla (p. ej. otro dominio), se agrega sin borrar la anterior.
+    if ($status === 200 && !array_diff($need, $current) || in_array('*', $current, true)) return 'ok';
+    $origins = array_values(array_unique(array_merge($need, $current)));
     $xml = '<CORSConfiguration><CORSRule>';
     foreach ($origins as $o) $xml .= '<AllowedOrigin>' . htmlspecialchars($o, ENT_XML1) . '</AllowedOrigin>';
     $xml .= '<AllowedMethod>GET</AllowedMethod><AllowedMethod>PUT</AllowedMethod><AllowedMethod>HEAD</AllowedMethod>'
         . '<AllowedHeader>*</AllowedHeader><ExposeHeader>ETag</ExposeHeader><ExposeHeader>Content-Length</ExposeHeader>'
         . '<MaxAgeSeconds>3600</MaxAgeSeconds></CORSRule></CORSConfiguration>';
     [$st] = s3_request('PUT', '', ['cors' => ''], $xml, ['Content-MD5' => base64_encode(md5($xml, true)), 'Content-Type' => 'application/xml']);
-    return $st === 200 ? 'created' : "error $st";
+    return $st === 200 ? ($current ? 'updated' : 'created') : "error $st";
 }
 
 /** Sirve/recibe archivos del driver local. */
