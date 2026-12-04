@@ -8,6 +8,7 @@ export type MediaInfo = {
   height?: number
   duration?: number
   thumb?: Blob
+  large?: Blob
 }
 
 const IMAGE_EXT = /\.(jpe?g|png|webp|gif|avif|heic|heif|tiff?|bmp)$/i
@@ -19,21 +20,25 @@ export function detectType(file: File): MediaInfo['type'] {
   return 'other'
 }
 
-const THUMB_MAX = 1200
+// Miniatura para la cuadrícula y versión mediana para ver la foto en grande (la original queda para descargar).
+const THUMB_MAX = 800
+const LARGE_MAX = 2048
 
-function toWebp(source: CanvasImageSource, w: number, h: number) {
-  const scale = Math.min(1, THUMB_MAX / Math.max(w, h))
+function toWebp(source: CanvasImageSource, w: number, h: number, max = THUMB_MAX, quality = 0.8) {
+  const scale = Math.min(1, max / Math.max(w, h))
   const canvas = document.createElement('canvas')
   canvas.width = Math.round(w * scale)
   canvas.height = Math.round(h * scale)
   canvas.getContext('2d')!.drawImage(source, 0, 0, canvas.width, canvas.height)
-  return new Promise<Blob | undefined>((resolve) => canvas.toBlob((b) => resolve(b ?? undefined), 'image/webp', 0.82))
+  return new Promise<Blob | undefined>((resolve) => canvas.toBlob((b) => resolve(b ?? undefined), 'image/webp', quality))
 }
 
 async function imageInfo(file: File): Promise<MediaInfo> {
   try {
     const bmp = await createImageBitmap(file)
     const info: MediaInfo = { type: 'image', width: bmp.width, height: bmp.height, thumb: await toWebp(bmp, bmp.width, bmp.height) }
+    // Solo vale la pena si la original es más grande que la versión mediana.
+    if (Math.max(bmp.width, bmp.height) > LARGE_MAX || file.size > 1.5 * 1024 * 1024) info.large = await toWebp(bmp, bmp.width, bmp.height, LARGE_MAX, 0.85)
     bmp.close()
     return info
   } catch {

@@ -118,18 +118,20 @@ export function GalleryEditor({
         const res = await fetch(`/api/admin/galleries/${gallery.id}/upload`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ name: file.name, mime, size: file.size, withThumb: !!info.thumb }),
+          body: JSON.stringify({ name: file.name, mime, size: file.size, withThumb: !!info.thumb, withLarge: !!info.large }),
         })
         if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error ?? 'No se pudo preparar la subida')
-        const signed: { fileId: string; key: string; uploadUrl: string; thumbKey?: string; thumbUploadUrl?: string } = await res.json()
+        const signed: { fileId: string; key: string; uploadUrl: string; thumbKey?: string; thumbUploadUrl?: string; largeKey?: string; largeUploadUrl?: string } = await res.json()
 
         if (info.thumb && signed.thumbUploadUrl) await putWithProgress(signed.thumbUploadUrl, info.thumb, 'image/webp')
+        if (info.large && signed.largeUploadUrl) await putWithProgress(signed.largeUploadUrl, info.large, 'image/webp')
         await putWithProgress(signed.uploadUrl, file, mime, (p) => setUpload(localId, { progress: p }))
 
         const item = {
           id: signed.fileId,
           key: signed.key,
           thumbKey: signed.thumbKey,
+          largeKey: info.large ? signed.largeKey : undefined,
           name: file.name,
           type: info.type,
           mime,

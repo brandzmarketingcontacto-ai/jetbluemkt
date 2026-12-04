@@ -433,6 +433,10 @@ export default function register(route) {
       res.thumbKey = galleryPrefix(g) + `thumbs/${fileId}.webp`
       res.thumbUploadUrl = uploadUrl(res.thumbKey)
     }
+    if (!empty(b.withLarge)) {
+      res.largeKey = galleryPrefix(g) + `large/${fileId}.webp`
+      res.largeUploadUrl = uploadUrl(res.largeKey)
+    }
     out(res)
   })
 
@@ -452,9 +456,10 @@ export default function register(route) {
         if (!/^[0-9a-z]{10}$/.test(String(f.id ?? '')) || existing.has(f.id)) continue
         if (!String(f.key ?? '').startsWith(prefix)) continue
         if (!empty(f.thumbKey) && !String(f.thumbKey).startsWith(prefix)) continue
+        if (!empty(f.largeKey) && !String(f.largeKey).startsWith(prefix)) continue
         const has = (k) => f[k] !== undefined && f[k] !== null
         const item = {
-          id: f.id, key: f.key, thumbKey: f.thumbKey ?? null,
+          id: f.id, key: f.key, thumbKey: f.thumbKey ?? null, largeKey: f.largeKey ?? null,
           name: mbSubstr(String(f.name ?? 'archivo'), 0, 255),
           type: ['image', 'video'].includes(f.type) ? f.type : 'other',
           mime: mbSubstr(String(f.mime ?? ''), 0, 120), size: Math.max(0, int(f.size ?? 0)),
@@ -484,6 +489,7 @@ export default function register(route) {
     if (!file) fail('Archivo no encontrado', 404)
     await storageDelete(file.key)
     if (file.thumbKey) await storageDelete(file.thumbKey)
+    if (file.largeKey) await storageDelete(file.largeKey)
     g.files = g.files.filter((f) => f.id !== fileId)
     if ((g.coverId ?? null) === fileId) g.coverId = g.files.find((f) => f.type === 'image')?.id ?? null
     await saveGallery(g)

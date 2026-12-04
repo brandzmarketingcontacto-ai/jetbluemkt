@@ -29,7 +29,7 @@ function canonicalQuery(q) {
     .map((k) => `${rawurlencode(k)}=${rawurlencode(String(q[k]))}`)
     .join('&')
 }
-const amzNow = () => new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '')
+const amzNow = (ms = Date.now()) => new Date(ms).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '')
 
 /** URL prefirmada (GET para ver/descargar, PUT para subir desde el navegador). */
 export function s3Presign(method, key, expires = 21600, extra = {}) {
@@ -37,7 +37,14 @@ export function s3Presign(method, key, expires = 21600, extra = {}) {
   const endpoint = c.endpoint.replace(/\/+$/, '')
   const host = new URL(endpoint).host
   const p = `/${c.bucket}/${encodeKey(key)}`
-  const amzDate = amzNow()
+  // Para ver/descargar: la firma se fija al inicio del día (UTC) para que la URL no cambie en cada visita
+  // y el navegador use su caché. Se alarga la vigencia un día para que siempre queden al menos `expires` segundos.
+  const get = method === 'GET'
+  const amzDate = get ? amzNow(Math.floor(Date.now() / 86400000) * 86400000) : amzNow()
+  if (get) {
+    expires += 86400
+    extra = { 'response-cache-control': 'private, max-age=86400', ...extra }
+  }
   const date = amzDate.slice(0, 8)
   const scope = `${date}/${c.region}/s3/aws4_request`
   const qs = {

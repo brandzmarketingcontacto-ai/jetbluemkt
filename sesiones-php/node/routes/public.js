@@ -391,6 +391,7 @@ export default function register(route) {
       width: f.width ?? null, height: f.height ?? null, duration: f.duration ?? null,
       thumb: f.thumbKey ? downloadUrl(f.thumbKey) : f.type === 'image' ? downloadUrl(f.key) : null,
       src: locked ? (f.thumbKey ? downloadUrl(f.thumbKey) : null) : downloadUrl(f.key),
+      large: !locked && f.largeKey ? downloadUrl(f.largeKey) : null,
       download: g.allowDownload ? downloadUrl(f.key, f.name) : null,
     }))
     if (locked) files = files.filter((f) => f.src !== null)

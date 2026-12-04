@@ -35,6 +35,7 @@ export type GalleryFile = {
   duration?: number | null
   thumb: string | null
   src: string
+  large?: string | null
   download: string | null
 }
 
@@ -80,6 +81,18 @@ export function ClientGallery(props: {
   }, [files, filter, favorites])
   const cover = files.find((f) => f.id === props.coverId && f.thumb) ?? files.find((f) => f.type === 'image' && f.thumb)
   const dateLabel = new Intl.DateTimeFormat('es-MX', { day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(props.date))
+
+  // Abre la conexión con el almacenamiento de fotos antes de pedir las imágenes.
+  useEffect(() => {
+    const first = files.find((f) => f.thumb)?.thumb
+    if (!first || first.startsWith('/')) return
+    const origin = new URL(first).origin
+    if (document.querySelector(`link[rel=preconnect][href="${origin}"]`)) return
+    const l = document.createElement('link')
+    l.rel = 'preconnect'
+    l.href = origin
+    document.head.appendChild(l)
+  }, [files])
 
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > window.innerHeight * 0.85)
@@ -192,16 +205,7 @@ export function ClientGallery(props: {
     <div className="min-h-dvh bg-paper">
       {/* Portada a pantalla completa */}
       <section className="on-photo relative h-dvh min-h-[520px] overflow-hidden bg-ink text-paper">
-        {cover?.thumb && (
-          <motion.img
-            src={cover.src && cover.type === 'image' ? cover.src : cover.thumb}
-            alt=""
-            initial={{ scale: 1.08, opacity: 0 }}
-            animate={{ scale: 1, opacity: 1 }}
-            transition={{ duration: 1.6, ease }}
-            className="absolute inset-0 size-full object-cover"
-          />
-        )}
+        {cover?.thumb && <CoverImage thumb={cover.thumb} full={cover.type === 'image' ? (cover.large ?? cover.src) : null} sized={!!cover.large} />}
         <div className="absolute inset-0 bg-gradient-to-t from-ink/80 via-ink/10 to-ink/30" />
 
         <div className="relative flex h-full flex-col justify-between p-6 sm:p-12">
@@ -341,7 +345,7 @@ export function ClientGallery(props: {
         ) : (
           <div className="columns-2 gap-1.5 md:columns-3 xl:columns-4 2xl:columns-5">
             {visible.map((f, i) => (
-              <Tile key={f.id} file={f} fav={favorites.has(f.id)} allowDownload={allowDownload} watermark={props.paywall ? props.studioName : undefined} onOpen={() => setIndex(i)} onFav={() => toggleFavorite(f.id)} />
+              <Tile key={f.id} eager={i < 8} file={f} fav={favorites.has(f.id)} allowDownload={allowDownload} watermark={props.paywall ? props.studioName : undefined} onOpen={() => setIndex(i)} onFav={() => toggleFavorite(f.id)} />
             ))}
           </div>
         )}
@@ -463,7 +467,7 @@ function Watermark({ text }: { text: string }) {
   )
 }
 
-function Tile({ file, fav, allowDownload, watermark, onOpen, onFav }: { file: GalleryFile; fav: boolean; allowDownload: boolean; watermark?: string; onOpen: () => void; onFav: () => void }) {
+function Tile({ file, eager, fav, allowDownload, watermark, onOpen, onFav }: { file: GalleryFile; eager?: boolean; fav: boolean; allowDownload: boolean; watermark?: string; onOpen: () => void; onFav: () => void }) {
   const [loaded, setLoaded] = useState(false)
   const videoRef = useRef<HTMLVideoElement>(null)
   const ratio = file.width && file.height ? file.width / file.height : file.type === 'video' ? 16 / 9 : 1
@@ -486,7 +490,8 @@ function Tile({ file, fav, allowDownload, watermark, onOpen, onFav }: { file: Ga
           <img
             src={file.thumb}
             alt={file.name}
-            loading="lazy"
+            loading={eager ? 'eager' : 'lazy'}
+            fetchPriority={eager ? 'high' : 'auto'}
             decoding="async"
             ref={(el) => {
               if (el?.complete && el.naturalWidth) setLoaded(true)
@@ -620,7 +625,7 @@ function Lightbox({
   }, [go, close, playing, setPlaying, onFav, file.id])
 
   useEffect(() => {
-    for (const n of [files[index + 1], files[index - 1]]) if (n?.type === 'image') new Image().src = n.src
+    for (const n of [files[index + 1], files[index - 1]]) if (n?.type === 'image') new Image().src = n.large ?? n.src
   }, [index, files])
 
   return (
@@ -672,7 +677,7 @@ function Lightbox({
           >
             {file.type === 'image' ? (
               <span className="relative inline-grid max-h-full max-w-full" onContextMenu={(e) => watermark && e.preventDefault()}>
-                <img src={file.src} alt={file.name} draggable={false} className="max-h-[calc(100dvh-9rem)] max-w-full object-contain select-none" style={{ backgroundImage: file.thumb ? `url(${file.thumb})` : undefined, backgroundSize: 'cover' }} />
+                <img src={file.large ?? file.src} alt={file.name} draggable={false} className="max-h-[calc(100dvh-9rem)] max-w-full object-contain select-none" style={{ backgroundImage: file.thumb ? `url(${file.thumb})` : undefined, backgroundSize: 'cover' }} />
                 {watermark && <Watermark text={watermark} />}
               </span>
             ) : file.type === 'video' ? (
@@ -764,5 +769,36 @@ function ReviewBox({ slug, studioName }: { slug: string; studioName: string }) {
         </div>
       )}
     </form>
+  )
+}
+
+/** Portada: muestra la miniatura al instante y cambia a la versión mediana (o la original) cuando ya cargó. */
+function CoverImage({ thumb, full, sized }: { thumb: string; full: string | null; sized: boolean }) {
+  const [fullReady, setFullReady] = useState(false)
+  useEffect(() => {
+    // La mediana (≈400 KB) se carga siempre; la original pesada solo en pantallas grandes.
+    if (!full || (!sized && window.innerWidth * (window.devicePixelRatio || 1) <= 1400)) return
+    const img = new Image()
+    img.onload = () => setFullReady(true)
+    img.src = full
+    return () => {
+      img.onload = null
+    }
+  }, [full])
+  return (
+    <>
+      <motion.img
+        src={thumb}
+        alt=""
+        fetchPriority="high"
+        initial={{ scale: 1.08, opacity: 0 }}
+        animate={{ scale: 1, opacity: 1 }}
+        transition={{ duration: 1.2, ease }}
+        className="absolute inset-0 size-full object-cover"
+      />
+      {fullReady && full && (
+        <motion.img src={full} alt="" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.6 }} className="absolute inset-0 size-full object-cover" />
+      )}
+    </>
   )
 }

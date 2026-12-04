@@ -52,6 +52,7 @@ export type FileItem = {
   id: string
   key: string
   thumbKey?: string | null
+  largeKey?: string | null
   name: string
   type: 'image' | 'video' | 'other'
   mime: string

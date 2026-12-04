@@ -601,6 +601,7 @@ route('GET', '/g/([0-9A-Za-z]{7}|[0-9A-Za-z]{12})', function ($slug) {
         'width' => $f['width'] ?? null, 'height' => $f['height'] ?? null, 'duration' => $f['duration'] ?? null,
         'thumb' => !empty($f['thumbKey']) ? download_url($f['thumbKey']) : ($f['type'] === 'image' ? download_url($f['key']) : null),
         'src' => $locked ? (!empty($f['thumbKey']) ? download_url($f['thumbKey']) : null) : download_url($f['key']),
+        'large' => !$locked && !empty($f['largeKey']) ? download_url($f['largeKey']) : null,
         'download' => !empty($g['allowDownload']) ? download_url($f['key'], $f['name']) : null,
     ], $g['files']);
     if ($locked) $files = array_values(array_filter($files, fn($f) => $f['src'] !== null));
@@ -1004,6 +1005,10 @@ route('POST', '/admin/galleries/(g[0-9a-z]{10})/upload', function ($id) {
         $res['thumbKey'] = gallery_prefix($g) . "thumbs/$fileId.webp";
         $res['thumbUploadUrl'] = upload_url($res['thumbKey']);
     }
+    if (!empty($b['withLarge'])) {
+        $res['largeKey'] = gallery_prefix($g) . "large/$fileId.webp";
+        $res['largeUploadUrl'] = upload_url($res['largeKey']);
+    }
     json_out($res);
 });
 
@@ -1024,8 +1029,9 @@ route('POST', '/admin/galleries/(g[0-9a-z]{10})/files', function ($id) {
         if (!preg_match('/^[0-9a-z]{10}$/', (string)($f['id'] ?? '')) || in_array($f['id'], $existing, true)) continue;
         if (!str_starts_with((string)($f['key'] ?? ''), $prefix)) continue;
         if (!empty($f['thumbKey']) && !str_starts_with((string)$f['thumbKey'], $prefix)) continue;
+        if (!empty($f['largeKey']) && !str_starts_with((string)$f['largeKey'], $prefix)) continue;
         $item = [
-            'id' => $f['id'], 'key' => $f['key'], 'thumbKey' => $f['thumbKey'] ?? null,
+            'id' => $f['id'], 'key' => $f['key'], 'thumbKey' => $f['thumbKey'] ?? null, 'largeKey' => $f['largeKey'] ?? null,
             'name' => mb_substr((string)($f['name'] ?? 'archivo'), 0, 255),
             'type' => in_array($f['type'] ?? '', ['image', 'video'], true) ? $f['type'] : 'other',
             'mime' => mb_substr((string)($f['mime'] ?? ''), 0, 120), 'size' => max(0, (int)($f['size'] ?? 0)),
@@ -1051,6 +1057,7 @@ route('DELETE', '/admin/galleries/(g[0-9a-z]{10})/files', function ($id) {
     if (!$file) fail('Archivo no encontrado', 404);
     storage_delete($file['key']);
     if (!empty($file['thumbKey'])) storage_delete($file['thumbKey']);
+    if (!empty($file['largeKey'])) storage_delete($file['largeKey']);
     $g['files'] = array_values(array_filter($g['files'], fn($f) => $f['id'] !== $fileId));
     if (($g['coverId'] ?? null) === $fileId) {
         $g['coverId'] = null;

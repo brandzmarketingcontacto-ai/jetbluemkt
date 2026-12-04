@@ -36,7 +36,15 @@ function s3_presign(string $method, string $key, int $expires = 21600, array $ex
     $endpoint = rtrim($c['endpoint'], '/');
     $host = parse_url($endpoint, PHP_URL_HOST);
     $path = '/' . $c['bucket'] . '/' . s3_encode_key($key);
-    $amzDate = gmdate('Ymd\THis\Z');
+    // Para ver/descargar: la firma se fija al inicio del día (UTC) para que la URL no cambie en cada visita
+    // y el navegador use su caché. Se alarga la vigencia un día para que siempre queden al menos $expires segundos.
+    $get = $method === 'GET';
+    $t = $get ? intdiv(time(), 86400) * 86400 : time();
+    if ($get) {
+        $expires += 86400;
+        $extra += ['response-cache-control' => 'private, max-age=86400'];
+    }
+    $amzDate = gmdate('Ymd\THis\Z', $t);
     $date = substr($amzDate, 0, 8);
     $scope = "$date/{$c['region']}/s3/aws4_request";
     $q = array_merge($extra, [
