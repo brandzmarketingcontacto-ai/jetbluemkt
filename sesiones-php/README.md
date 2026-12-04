@@ -8,8 +8,12 @@ sesiones-php/
 ├── web/        Frontend (React → se compila a HTML/CSS/JS estático)
 ├── api/        Backend PHP 8 + MySQL + iDrive e2 (firma S3 en PHP puro, sin librerías)
 ├── hosting/    .htaccess
+├── node/       El mismo backend en Node.js (misma base de datos) — ver node/README.md
 └── build.sh    Genera dist/public_html (lo que se sube)
 ```
+
+> ¿Node.js en lugar de PHP? La carpeta `node/` es el mismo backend en Node, con la misma base de datos MySQL.
+> Puedes cambiar entre las dos versiones sin perder datos. Instrucciones en [`node/README.md`](node/README.md).
 
 ## Subir a Hostinger
 

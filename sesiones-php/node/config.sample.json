@@ -1,0 +1,34 @@
+{
+  "app_url": "https://focuss.online",
+  "app_secret": "CAMBIA-ESTO-por-una-cadena-larga-y-aleatoria (la MISMA que en api/config.php si ya usabas la versión PHP)",
+  "db": {
+    "host": "localhost",
+    "port": 3306,
+    "name": "u000000000_focuss",
+    "user": "u000000000_focuss",
+    "pass": "TU_CONTRASEÑA"
+  },
+  "s3": {
+    "bucket": "fotoss",
+    "region": "us-west-1",
+    "endpoint": "https://TU-ENDPOINT.idrivee2.com",
+    "key": "TU_ACCESS_KEY",
+    "secret": "TU_SECRET_KEY"
+  },
+  "mail": {
+    "from": "notificaciones@focuss.online",
+    "fromName": "Focuss",
+    "smtp": {
+      "host": "smtp.hostinger.com",
+      "port": 465,
+      "user": "notificaciones@focuss.online",
+      "pass": "TU_CONTRASEÑA_DE_CORREO"
+    }
+  },
+  "superadmin": {
+    "user": "admin",
+    "email": "admin@focuss.online",
+    "password": "CAMBIA-ESTA-CONTRASEÑA"
+  },
+  "demo_payments": false
+}
