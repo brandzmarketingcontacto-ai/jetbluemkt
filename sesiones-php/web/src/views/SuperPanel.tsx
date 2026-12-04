@@ -21,10 +21,10 @@ export type UserRow = {
   usageBytes?: number
 }
 
-type PlanOption = { id: string; name: string; storageGb: number }
+type PlanOption = { id: string; name: string; storageGb: number; monthly?: number; yearly?: number; maxGalleries?: number | null }
 const gbText = (n: number) => (n / 1024 ** 3 < 1 ? `${Math.round(n / 1024 ** 2)} MB` : `${(n / 1024 ** 3).toFixed(1)} GB`)
 
-type Credentials = { name: string; login: string; password: string; link: string }
+type Credentials = { name: string; login: string; password: string; link: string; planText?: string; payLink?: string | null; payLinkError?: string | null }
 
 export function SuperPanel({ initial, plans = [], cronUrl }: { initial: UserRow[]; plans?: PlanOption[]; cronUrl?: string }) {
   const [users, setUsers] = useState(initial)
@@ -185,11 +185,12 @@ export function SuperPanel({ initial, plans = [], cronUrl }: { initial: UserRow[
       <AnimatePresence>
         {creating && (
           <CreateUserModal
+            plans={plans}
             onClose={() => setCreating(false)}
-            onCreated={(row, password) => {
+            onCreated={(row, password, extra) => {
               setUsers((all) => [row, ...all])
               setCreating(false)
-              setCreds({ name: row.displayName, login: row.email, password, link: `/${row.handle}` })
+              setCreds({ name: row.displayName, login: row.email, password, link: `/${row.handle}`, ...extra })
             }}
           />
         )}
@@ -234,7 +235,7 @@ function Modal({ children, onClose }: { children: React.ReactNode; onClose: () =
         animate={{ y: 0, opacity: 1, scale: 1 }}
         exit={{ y: 20, opacity: 0 }}
         transition={{ type: 'spring', bounce: 0.15, duration: 0.5 }}
-        className="w-full max-w-md rounded-[28px] bg-paper p-6 shadow-2xl"
+        className="max-h-[calc(100dvh-1.5rem)] w-full max-w-md overflow-y-auto rounded-[28px] bg-paper p-6 shadow-2xl"
       >
         {children}
       </motion.div>
@@ -242,8 +243,9 @@ function Modal({ children, onClose }: { children: React.ReactNode; onClose: () =
   )
 }
 
-function CreateUserModal({ onClose, onCreated }: { onClose: () => void; onCreated: (row: UserRow, password: string) => void }) {
+function CreateUserModal({ plans, onClose, onCreated }: { plans: PlanOption[]; onClose: () => void; onCreated: (row: UserRow, password: string, extra: Pick<Credentials, 'planText' | 'payLink' | 'payLinkError'>) => void }) {
   const [form, setForm] = useState({ displayName: '', kind: 'personal' as ProfileKind, handle: '', email: '', password: '' })
+  const [grant, setGrant] = useState<Grant>({ plan: 'trial', payment: 'manual', months: 1, cycle: 'monthly' })
   const [handleTouched, setHandleTouched] = useState(false)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -255,7 +257,7 @@ function CreateUserModal({ onClose, onCreated }: { onClose: () => void; onCreate
     const res = await fetch('/api/super/users', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(form),
+      body: JSON.stringify({ ...form, ...grant }),
     })
     const data = await res.json()
     if (!res.ok) {
@@ -263,7 +265,11 @@ function CreateUserModal({ onClose, onCreated }: { onClose: () => void; onCreate
       setLoading(false)
       return
     }
-    onCreated({ ...data.user, suspended: false, isSuper: false, bookings: 0, galleries: 0 }, data.password)
+    onCreated({ ...data.user, suspended: false, isSuper: false, bookings: 0, galleries: 0, plan: data.plan, usageBytes: 0 }, data.password, {
+      planText: grantSummary(grant, plans),
+      payLink: data.payLink,
+      payLinkError: data.payLinkError,
+    })
   }
 
   return (
@@ -326,6 +332,7 @@ function CreateUserModal({ onClose, onCreated }: { onClose: () => void; onCreate
             <label className="label">Contraseña <span className="text-subtle">(vacío = generar una)</span></label>
             <input className="input" type="text" autoComplete="off" placeholder="Mínimo 8 caracteres" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} />
           </div>
+          <PlanGrant plans={plans} value={grant} onChange={setGrant} />
         </div>
         {error && <p className="mt-3 text-sm text-bad">{error}</p>}
         <button className="btn-primary mt-6 h-12 w-full" disabled={!form.displayName || !form.handle || !form.email || loading}>
@@ -336,68 +343,233 @@ function CreateUserModal({ onClose, onCreated }: { onClose: () => void; onCreate
   )
 }
 
-function PlanModal({ user, plans, onClose, onSaved }: { user: UserRow; plans: PlanOption[]; onClose: () => void; onSaved: (p: NonNullable<UserRow['plan']>) => void }) {
-  const addMonths = (m: number) => {
-    const d = new Date()
-    d.setMonth(d.getMonth() + m)
-    return d.toISOString().slice(0, 10)
-  }
-  const [plan, setPlan] = useState(user.plan?.id ?? plans[0]?.id ?? 'trial')
-  const [until, setUntil] = useState(user.plan?.until ?? addMonths(1))
-  const [saving, setSaving] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+type Grant = { plan: string; payment: 'manual' | 'link'; months: number; cycle: 'monthly' | 'yearly' }
+
+const money = (n?: number) => `$${(n ?? 0).toLocaleString('es-MX')}`
+const gbLabel = (gb: number) => (gb >= 1000 ? `${gb / 1000} TB` : `${gb} GB`)
+const todayYmd = () => new Date().toISOString().slice(0, 10)
+/** Igual que el servidor: fecha + N meses. */
+function addMonthsYmd(ymd: string, months: number) {
+  const [y, m, d] = ymd.split('-').map(Number)
+  return new Date(Date.UTC(y, m - 1 + months, d)).toISOString().slice(0, 10)
+}
+const isPaid = (p?: PlanOption) => !!p && (p.monthly ?? 0) > 0
+
+function grantSummary(g: Grant, plans: PlanOption[]) {
+  const p = plans.find((x) => x.id === g.plan)
+  if (!p) return ''
+  if (p.id === 'trial') return 'Prueba gratis de 14 días'
+  if (p.id === 'gratis') return 'Plan Gratis'
+  if (g.payment === 'link') return `${p.name} · pago con tarjeta ${g.cycle === 'yearly' ? 'anual' : 'mensual'}`
+  return `${p.name} · ${g.months} ${g.months === 1 ? 'mes' : 'meses'} (del ${formatDateShort(todayYmd())} al ${formatDateShort(addMonthsYmd(todayYmd(), g.months))})`
+}
+
+/** Elegir plan, cómo se paga y por cuánto tiempo. Lo usan "Crear cuenta" y el botón de plan de cada usuario. */
+function PlanGrant({ plans, value, onChange }: { plans: PlanOption[]; value: Grant; onChange: (g: Grant) => void }) {
+  const set = (patch: Partial<Grant>) => onChange({ ...value, ...patch })
+  const sel = plans.find((p) => p.id === value.plan)
+  const paid = isPaid(sel)
+  const payment = paid ? value.payment : 'manual'
+  const start = todayYmd()
   return (
-    <Modal onClose={onClose}>
-      <h2 className="text-xl font-semibold tracking-tight">Plan de {user.displayName}</h2>
-      <p className="mt-1 text-sm text-muted">Mientras los pagos en línea están pendientes, activa aquí el plan cuando el fotógrafo te pague.</p>
-      <div className="mt-5 grid gap-2">
-        {plans.map((p) => (
-          <button
-            key={p.id}
-            type="button"
-            onClick={() => setPlan(p.id)}
-            className={`flex items-center justify-between rounded-2xl border px-4 py-3 text-left transition ${plan === p.id ? 'border-ink ring-4 ring-ink/5' : 'border-line hover:border-ink/40'}`}
-          >
-            <span className="text-sm font-medium">{p.name}</span>
-            <span className="text-xs text-muted">{p.storageGb >= 1000 ? `${p.storageGb / 1000} TB` : `${p.storageGb} GB`}</span>
-          </button>
-        ))}
-      </div>
-      <div className="mt-4">
-        <label className="label" htmlFor="plan-until">Vigente hasta</label>
-        <input id="plan-until" type="date" className="input" value={until ?? ''} onChange={(e) => setUntil(e.target.value)} />
-        <div className="mt-2 flex flex-wrap gap-1.5">
-          {[
-            ['+1 mes', 1],
-            ['+3 meses', 3],
-            ['+1 año', 12],
-          ].map(([l, m]) => (
-            <button key={l} type="button" onClick={() => setUntil(addMonths(m as number))} className="chip h-7 hover:border-ink">
-              {l}
+    <div className="space-y-4">
+      <div>
+        <p className="label">Plan</p>
+        <div className="grid gap-2">
+          {plans.map((p) => (
+            <button
+              key={p.id}
+              type="button"
+              onClick={() => set({ plan: p.id })}
+              className={`flex items-center justify-between gap-3 rounded-2xl border px-4 py-3 text-left transition ${value.plan === p.id ? 'border-ink ring-4 ring-ink/5' : 'border-line hover:border-ink/40'}`}
+            >
+              <span>
+                <span className="block text-sm font-medium">{p.name}</span>
+                <span className="text-xs text-muted">
+                  {gbLabel(p.storageGb)}
+                  {p.maxGalleries ? ` · ${p.maxGalleries} galería` : ''}
+                  {p.id === 'trial' ? ' · 14 días' : ''}
+                </span>
+              </span>
+              <span className="shrink-0 text-right text-xs text-muted tabular-nums">{isPaid(p) ? `${money(p.monthly)}/mes` : 'Gratis'}</span>
             </button>
           ))}
         </div>
       </div>
+
+      {paid && (
+        <div>
+          <p className="label">Cómo paga</p>
+          <div className="grid grid-cols-2 gap-2 rounded-2xl bg-mist p-1">
+            {(
+              [
+                ['manual', 'Pago manual'],
+                ['link', 'Link de pago'],
+              ] as const
+            ).map(([k, label]) => (
+              <button
+                key={k}
+                type="button"
+                onClick={() => set({ payment: k })}
+                className={`h-10 rounded-xl text-sm font-medium transition ${payment === k ? 'bg-paper text-ink shadow-sm' : 'text-muted'}`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {paid && payment === 'manual' && (
+        <div>
+          <p className="label">¿Cuántos meses le das?</p>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {[1, 3, 6, 12].map((m) => (
+              <button
+                key={m}
+                type="button"
+                onClick={() => set({ months: m })}
+                className={`chip h-9 px-3 ${value.months === m ? 'border-ink bg-ink text-paper' : 'hover:border-ink'}`}
+              >
+                {m === 12 ? '1 año' : `${m} ${m === 1 ? 'mes' : 'meses'}`}
+              </button>
+            ))}
+            <label className="flex h-9 items-center gap-1.5 rounded-full border border-line px-3 text-sm focus-within:border-ink">
+              <input
+                type="number"
+                min={1}
+                max={60}
+                aria-label="Meses"
+                className="w-10 bg-transparent text-center tabular-nums outline-none"
+                value={value.months}
+                onChange={(e) => set({ months: Math.max(1, Math.min(60, Number(e.target.value) || 1)) })}
+              />
+              meses
+            </label>
+          </div>
+          <p className="mt-3 rounded-2xl bg-mist px-4 py-3 text-sm">
+            Se activa <b>hoy {formatDateShort(start)}</b> y vence el <b>{formatDateShort(addMonthsYmd(start, value.months))}</b>.
+            <span className="mt-1 block text-xs text-muted">Pago manual: tú cobras por fuera (efectivo, transferencia). Aquí solo se activa el plan y el periodo.</span>
+          </p>
+        </div>
+      )}
+
+      {paid && payment === 'link' && (
+        <div>
+          <p className="label">Cobro automático con tarjeta</p>
+          <div className="grid grid-cols-2 gap-2">
+            {(
+              [
+                ['monthly', 'Mensual', sel?.monthly],
+                ['yearly', 'Anual', sel?.yearly],
+              ] as const
+            ).map(([k, label, price]) => (
+              <button
+                key={k}
+                type="button"
+                onClick={() => set({ cycle: k })}
+                className={`rounded-2xl border px-4 py-3 text-left transition ${value.cycle === k ? 'border-ink ring-4 ring-ink/5' : 'border-line hover:border-ink/40'}`}
+              >
+                <span className="block text-sm font-medium">{label}</span>
+                <span className="text-xs text-muted tabular-nums">{money(price)} {k === 'yearly' ? 'al año' : 'al mes'}</span>
+              </button>
+            ))}
+          </div>
+          <p className="mt-3 rounded-2xl bg-mist px-4 py-3 text-xs text-muted">
+            Se genera un link de Stripe para que pague con tarjeta. El plan se activa solo en cuanto paga y se renueva cada {value.cycle === 'yearly' ? 'año' : 'mes'}. El link vence en 24 horas.
+          </p>
+        </div>
+      )}
+      {!paid && sel && (
+        <p className="rounded-2xl bg-mist px-4 py-3 text-xs text-muted">
+          {sel.id === 'trial' ? 'Tiene todo lo del plan Fundador por 14 días desde hoy. Después pasa solo al plan Gratis si no paga.' : 'Plan sin costo y sin fecha de vencimiento.'}
+        </p>
+      )}
+    </div>
+  )
+}
+
+/** Link de pago listo para copiar o mandar por WhatsApp. */
+function PayLinkBox({ url, name }: { url: string; name: string }) {
+  const [copied, setCopied] = useState(false)
+  const msg = `Hola ${name.split(' ')[0]}, aquí puedes activar tu plan de ${platform.domain} con tarjeta: ${url}`
+  return (
+    <div className="rounded-2xl border border-ink/15 bg-mist p-4">
+      <p className="text-sm font-medium">Link de pago</p>
+      <p className="mt-1 truncate font-mono text-xs text-muted">{url}</p>
+      <div className="mt-3 flex gap-2">
+        <button
+          type="button"
+          onClick={async () => {
+            await navigator.clipboard.writeText(url).catch(() => null)
+            setCopied(true)
+          }}
+          className="btn-ghost h-10 flex-1 text-sm"
+        >
+          {copied ? <Check className="size-4" /> : <Copy className="size-4" />} {copied ? 'Copiado' : 'Copiar'}
+        </button>
+        <a href={`https://wa.me/?text=${encodeURIComponent(msg)}`} target="_blank" rel="noreferrer" className="btn-primary h-10 flex-1 text-sm">
+          WhatsApp <ArrowUpRight className="size-4" />
+        </a>
+      </div>
+    </div>
+  )
+}
+
+function PlanModal({ user, plans, onClose, onSaved }: { user: UserRow; plans: PlanOption[]; onClose: () => void; onSaved: (p: NonNullable<UserRow['plan']>) => void }) {
+  const current = user.plan?.id && plans.some((p) => p.id === user.plan!.id) ? user.plan.id : (plans.find((p) => isPaid(p))?.id ?? 'trial')
+  const [grant, setGrant] = useState<Grant>({ plan: current, payment: 'manual', months: 1, cycle: 'monthly' })
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [link, setLink] = useState<string | null>(null)
+  const paid = isPaid(plans.find((p) => p.id === grant.plan))
+  const viaLink = paid && grant.payment === 'link'
+
+  async function save() {
+    setSaving(true)
+    setError(null)
+    const res = viaLink
+      ? await fetch(`/api/super/users/${user.id}/pay-link`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ plan: grant.plan, cycle: grant.cycle }) })
+      : await fetch(`/api/super/users/${user.id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ plan: grant.plan, months: grant.months }) })
+    const out = await res.json().catch(() => ({}))
+    setSaving(false)
+    if (!res.ok) return setError(out.error ?? 'No se pudo guardar')
+    if (viaLink) setLink(out.url)
+    else onSaved(out.plan)
+  }
+
+  return (
+    <Modal onClose={onClose}>
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <h2 className="text-xl font-semibold tracking-tight">Plan de {user.displayName}</h2>
+          <p className="mt-1 text-sm text-muted">
+            Ahora: <b className="text-ink">{user.plan?.name ?? '—'}</b>
+            {user.plan?.until ? ` · vence ${formatDateShort(user.plan.until)}` : ''}
+          </p>
+        </div>
+        <button type="button" onClick={onClose} className="grid size-9 shrink-0 place-items-center rounded-full hover:bg-mist" aria-label="Cerrar">
+          <X className="size-4" />
+        </button>
+      </div>
+      <div className="mt-5">
+        {link ? (
+          <div className="space-y-3">
+            <PayLinkBox url={link} name={user.displayName} />
+            <p className="text-xs text-muted">Cuando pague, su plan se activa solo. El link vence en 24 horas; si no paga a tiempo, genera otro.</p>
+          </div>
+        ) : (
+          <PlanGrant plans={plans} value={grant} onChange={setGrant} />
+        )}
+      </div>
       {error && <p className="mt-3 text-sm text-bad">{error}</p>}
-      <button
-        className="btn-primary mt-6 h-12 w-full"
-        disabled={saving}
-        onClick={async () => {
-          setSaving(true)
-          setError(null)
-          const res = await fetch(`/api/super/users/${user.id}`, {
-            method: 'PATCH',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ plan, until }),
-          })
-          const out = await res.json()
-          setSaving(false)
-          if (!res.ok) return setError(out.error ?? 'No se pudo guardar')
-          onSaved(out.plan)
-        }}
-      >
-        {saving ? <Loader2 className="size-4 animate-spin" /> : 'Guardar plan'}
-      </button>
+      {link ? (
+        <button className="btn-primary mt-6 h-12 w-full" onClick={onClose}>Listo</button>
+      ) : (
+        <button className="btn-primary mt-6 h-12 w-full" disabled={saving} onClick={save}>
+          {saving ? <Loader2 className="size-4 animate-spin" /> : viaLink ? 'Generar link de pago' : 'Activar plan'}
+        </button>
+      )}
     </Modal>
   )
 }
@@ -405,7 +577,10 @@ function PlanModal({ user, plans, onClose, onSaved }: { user: UserRow; plans: Pl
 function CredentialsModal({ creds, onClose }: { creds: Credentials; onClose: () => void }) {
   const [copied, setCopied] = useState(false)
   const origin = typeof window !== 'undefined' ? siteOrigin() : ''
-  const text = `Tu cuenta en ${platform.domain}\nEntrar: ${origin}/entrar\nCorreo: ${creds.login}\nContraseña: ${creds.password}\nTu link: ${origin}${creds.link}`
+  const text =
+    `Tu cuenta en ${platform.domain}\nEntrar: ${origin}/entrar\nCorreo: ${creds.login}\nContraseña: ${creds.password}\nTu link: ${origin}${creds.link}` +
+    (creds.planText ? `\nPlan: ${creds.planText}` : '') +
+    (creds.payLink ? `\nActiva tu plan con tarjeta: ${creds.payLink}` : '')
   return (
     <Modal onClose={onClose}>
       <span className="grid size-12 place-items-center rounded-2xl bg-ink text-paper"><KeyRound className="size-5" /></span>
@@ -417,6 +592,7 @@ function CredentialsModal({ creds, onClose }: { creds: Credentials; onClose: () 
           ['Correo', creds.login],
           ['Contraseña', creds.password],
           ['Link', `${origin}${creds.link}`],
+          ...(creds.planText ? [['Plan', creds.planText]] : []),
         ].map(([k, v]) => (
           <div key={k} className="flex justify-between gap-4 px-4 py-3">
             <dt className="text-muted">{k}</dt>
@@ -424,6 +600,12 @@ function CredentialsModal({ creds, onClose }: { creds: Credentials; onClose: () 
           </div>
         ))}
       </dl>
+      {creds.payLink && (
+        <div className="mt-3">
+          <PayLinkBox url={creds.payLink} name={creds.name} />
+        </div>
+      )}
+      {creds.payLinkError && <p className="mt-3 rounded-2xl bg-mist px-4 py-3 text-sm text-bad">La cuenta se creó, pero no se pudo generar el link de pago: {creds.payLinkError}. Puedes generarlo después desde el botón de plan.</p>}
       <div className="mt-6 flex gap-2">
         <button
           onClick={async () => {

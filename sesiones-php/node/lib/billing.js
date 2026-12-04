@@ -76,7 +76,7 @@ export async function syncSubscription(u, subId) {
   return u
 }
 
-export async function billingCheckout(u, planId, cycle) {
+export async function billingCheckout(u, planId, cycle, { fromAdmin = false } = {}) {
   const key = await platformKey()
   if (!key) fail('Los pagos de suscripción aún no están activos. Escríbenos para activar tu plan.')
   let p = null
@@ -101,7 +101,7 @@ export async function billingCheckout(u, planId, cycle) {
   if (cur.customerId) params.customer = cur.customerId
   else params.customer_email = u.email
   const info = planInfo(u)
-  if (info.trial && (info.daysLeft ?? 0) >= 3) params.subscription_data.trial_end = ts(`${info.until} 23:00:00 UTC`)
+  if (!fromAdmin && info.trial && (info.daysLeft ?? 0) >= 3) params.subscription_data.trial_end = ts(`${info.until} 23:00:00 UTC`)
   return (await stripeApi(key, 'POST', 'checkout/sessions', params)).url
 }
 

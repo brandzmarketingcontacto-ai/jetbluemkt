@@ -1,7 +1,7 @@
 /** Rutas del panel del fotógrafo y del super admin. */
 import {
-  appUrl, body, dec, empty, enc, esc, fail, float, gmYmd, int, isEmail, isObj, arr, log, mbLen, mbSubstr, nowIso, out, q, q1, query,
-  rid, round, slugId, sqlDate, strIn, tx,
+  appUrl, body, dec, empty, enc, esc, fail, float, gmYmd, int, time, isEmail, isObj, arr, log, mbLen, mbSubstr, nowIso, out, q, q1, query,
+  rid, round, slugId, sqlDate, strIn, tx, Reply,
 } from '../lib/core.js'
 import {
   CURRENCIES, DEFAULT_CONTRACT, bookingPaid, buildUser, findPackage, galleryPrefix, galleryShort, getBooking, getGallery, getUser,
@@ -30,6 +30,42 @@ async function galleryOwned(u, id) {
   const g = await getGallery(u.id, id)
   if (!g) fail('No encontrada', 404)
   return g
+}
+
+/* ───────────── Planes otorgados por el super admin ───────────── */
+
+/** Fecha + N meses (mismo resultado que strtotime("+N months") de PHP). */
+export function addMonthsYmd(ymd, months) {
+  const [y, m, d] = ymd.split('-').map(Number)
+  return new Date(Date.UTC(y, m - 1 + months, d)).toISOString().slice(0, 10)
+}
+
+/**
+ * Pago manual: activa el plan desde hoy por N meses. Gratis no vence; la prueba dura 14 días.
+ * No se permite si el usuario paga con tarjeta (la suscripción de Stripe lo sobrescribiría).
+ */
+export function grantManualPlan(u, planId, months) {
+  const p = plans().find((x) => x.id === planId)
+  if (!p) fail('Plan inválido')
+  const cur = u.plan ?? {}
+  if (cur.source === 'stripe' && ['active', 'trialing', 'past_due'].includes(cur.status ?? '') && !cur.cancelAtPeriodEnd) {
+    fail('Este usuario paga con tarjeta (suscripción activa). Cancélala desde Stripe antes de darle un plan manual.')
+  }
+  const start = gmYmd()
+  const n = Math.max(1, Math.min(60, int(months || 1)))
+  let until = null
+  if (p.id === 'trial') until = gmYmd(time() + 14 * 86400)
+  else if (p.id !== 'gratis') until = addMonthsYmd(start, n)
+  u.plan = { id: p.id, until, source: 'manual', startedAt: start, months: p.id === 'gratis' || p.id === 'trial' ? null : n, grantedAt: nowIso() }
+  return u
+}
+
+/** Link de pago (Stripe Checkout, suscripción mensual o anual) para que el fotógrafo active su plan. */
+async function adminPayLink(u, planId, cycle) {
+  if (!(await billingEnabled())) fail('Para mandar link de pago primero conecta el Stripe de Focuss en "Cobro de suscripciones".')
+  const p = plans().find((x) => x.id === planId)
+  if (!p || int(p.monthly) <= 0) fail('Elige un plan de pago (Fundador, Pro o Estudio) para el link.')
+  return billingCheckout(u, planId, cycle === 'yearly' ? 'yearly' : 'monthly', { fromAdmin: true })
 }
 
 /* ───────────── Contratos ───────────── */
@@ -937,10 +973,32 @@ export default function register(route) {
     if (!validHandle(handle)) fail('Link inválido. Usa 3–30 letras, números o guiones.')
     if (await handleTaken(handle)) fail('Ese link ya está en uso.', 409)
     if (email === String(sa().email ?? '').toLowerCase() || (await getUserByEmail(email))) fail('Ya existe una cuenta con ese correo.', 409)
+    const payment = b.payment === 'link' ? 'link' : 'manual'
+    const planId = String(b.plan ?? 'trial')
+    if (!plans().some((p) => p.id === planId)) fail('Plan inválido')
+    if (payment === 'link') {
+      if (!(await billingEnabled())) fail('Para mandar link de pago primero conecta el Stripe de Focuss en "Cobro de suscripciones".')
+      if (!plans().some((p) => p.id === planId && int(p.monthly) > 0)) fail('Elige un plan de pago (Fundador, Pro o Estudio) para el link.')
+    }
     password = password || tempPassword()
-    const u = buildUser(name, String(b.kind ?? 'personal'), handle, email, password)
+    let u = buildUser(name, String(b.kind ?? 'personal'), handle, email, password)
+    // Pago manual: el plan queda activo desde hoy. Link: empieza en prueba y se activa al pagar.
+    if (payment === 'manual' && planId !== 'trial') u = grantManualPlan(u, planId, b.months)
     await insertUser(u)
-    out({ user: { id: u.id, handle: u.handle, displayName: u.displayName, kind: u.kind, email: u.email, createdAt: u.createdAt }, password })
+    let payLink = null
+    let payLinkError = null
+    if (payment === 'link') {
+      try {
+        payLink = await adminPayLink(u, planId, b.cycle)
+      } catch (e) {
+        if (e instanceof Reply) payLinkError = JSON.parse(e.body).error
+        else payLinkError = e.message
+      }
+    }
+    out({
+      user: { id: u.id, handle: u.handle, displayName: u.displayName, kind: u.kind, email: u.email, createdAt: u.createdAt },
+      password, plan: planFor(u), payLink, payLinkError,
+    })
   })
 
   route('PATCH', '/super/users/(u[0-9a-z]{10})', async (id) => {
@@ -955,11 +1013,24 @@ export default function register(route) {
     if (i.plan !== undefined && i.plan !== null) {
       const pid = String(i.plan)
       if (!plans().some((p) => p.id === pid)) fail('Plan inválido')
-      const until = DATE_RE.test(String(i.until ?? '')) ? i.until : null
-      u.plan = { ...(u.plan ?? {}), id: pid, until }
+      if (i.months !== undefined && i.months !== null) grantManualPlan(u, pid, i.months)
+      else {
+        const until = DATE_RE.test(String(i.until ?? '')) ? i.until : null
+        u.plan = { ...(u.plan ?? {}), id: pid, until }
+      }
     }
     await saveUser(u)
     out({ ok: true, plan: planFor(u) })
+  })
+
+  /** Link de pago con tarjeta para activar (o renovar) el plan de un usuario. */
+  route('POST', '/super/users/(u[0-9a-z]{10})/pay-link', async (id) => {
+    await requireSuper()
+    const u = await getUser(id)
+    if (!u) fail('No encontrado', 404)
+    if (isSuper(u)) fail('El super admin no necesita plan.')
+    const i = body()
+    out({ url: await adminPayLink(u, String(i.plan ?? ''), String(i.cycle ?? 'monthly')) })
   })
 
   route('POST', '/super/users/(u[0-9a-z]{10})/password', async (id) => {

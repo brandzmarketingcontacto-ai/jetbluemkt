@@ -84,7 +84,7 @@ function sync_subscription(array $u, string $subId): array
     return $u;
 }
 
-function billing_checkout(array $u, string $planId, string $cycle): string
+function billing_checkout(array $u, string $planId, string $cycle, bool $fromAdmin = false): string
 {
     $key = platform_key();
     if (!$key) fail('Los pagos de suscripción aún no están activos. Escríbenos para activar tu plan.');
@@ -118,7 +118,7 @@ function billing_checkout(array $u, string $planId, string $cycle): string
     else $params['customer_email'] = $u['email'];
     // Si todavía le quedan días de prueba, Stripe empieza a cobrar cuando termina la prueba.
     $info = plan_info($u);
-    if ($info['trial'] && ($info['daysLeft'] ?? 0) >= 3) $params['subscription_data']['trial_end'] = strtotime("{$info['until']} 23:00:00 UTC");
+    if (!$fromAdmin && $info['trial'] && ($info['daysLeft'] ?? 0) >= 3) $params['subscription_data']['trial_end'] = strtotime("{$info['until']} 23:00:00 UTC");
     return stripe_api($key, 'POST', 'checkout/sessions', $params)['url'];
 }
 

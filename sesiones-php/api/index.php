@@ -76,6 +76,44 @@ function login_as(array $u): void
     $_SESSION['uid'] = $u['id'];
 }
 
+/* Planes otorgados por el super admin */
+
+/** Fecha + N meses (igual que la versión Node). */
+function add_months_ymd(string $ymd, int $months): string
+{
+    [$y, $m, $d] = array_map('intval', explode('-', $ymd));
+    return gmdate('Y-m-d', gmmktime(0, 0, 0, $m + $months, $d, $y));
+}
+
+/** Pago manual: activa el plan desde hoy por N meses. Gratis no vence; la prueba dura 14 días. */
+function grant_manual_plan(array $u, string $planId, $months): array
+{
+    $p = null;
+    foreach (plans() as $x) if ($x['id'] === $planId) $p = $x;
+    if (!$p) fail('Plan inválido');
+    $cur = $u['plan'] ?? [];
+    if (($cur['source'] ?? '') === 'stripe' && in_array($cur['status'] ?? '', ['active', 'trialing', 'past_due'], true) && empty($cur['cancelAtPeriodEnd'])) {
+        fail('Este usuario paga con tarjeta (suscripción activa). Cancélala desde Stripe antes de darle un plan manual.');
+    }
+    $start = gmdate('Y-m-d');
+    $n = max(1, min(60, (int)($months ?: 1)));
+    $until = null;
+    if ($p['id'] === 'trial') $until = gmdate('Y-m-d', time() + 14 * 86400);
+    elseif ($p['id'] !== 'gratis') $until = add_months_ymd($start, $n);
+    $u['plan'] = ['id' => $p['id'], 'until' => $until, 'source' => 'manual', 'startedAt' => $start,
+        'months' => in_array($p['id'], ['gratis', 'trial'], true) ? null : $n, 'grantedAt' => now_iso()];
+    return $u;
+}
+
+/** Revisa que se pueda mandar link de pago para ese plan (antes de crear nada). */
+function check_pay_link(string $planId): void
+{
+    if (!billing_enabled()) fail('Para mandar link de pago primero conecta el Stripe de Focuss en "Cobro de suscripciones".');
+    $ok = false;
+    foreach (plans() as $x) if ($x['id'] === $planId && (int)$x['monthly'] > 0) $ok = true;
+    if (!$ok) fail('Elige un plan de pago (Fundador, Pro o Estudio) para el link.');
+}
+
 function temp_password(): string { return rid(12, 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789'); }
 
 /* ───────────── Validación de perfil ───────────── */
@@ -1582,12 +1620,24 @@ route('POST', '/super/users', function () {
     if (!valid_handle($handle)) fail('Link inválido. Usa 3–30 letras, números o guiones.');
     if (handle_taken($handle)) fail('Ese link ya está en uso.', 409);
     if ($email === strtolower(sa()['email'] ?? '') || get_user_by_email($email)) fail('Ya existe una cuenta con ese correo.', 409);
+    $payment = ($b['payment'] ?? '') === 'link' ? 'link' : 'manual';
+    $planId = (string)($b['plan'] ?? 'trial');
+    if (!in_array($planId, array_column(plans(), 'id'), true)) fail('Plan inválido');
+    if ($payment === 'link') check_pay_link($planId);
     $password = $password ?: temp_password();
     $u = build_user($name, (string)($b['kind'] ?? 'personal'), $handle, $email, $password);
+    // Pago manual: el plan queda activo desde hoy. Link: empieza en prueba y se activa al pagar.
+    if ($payment === 'manual' && $planId !== 'trial') $u = grant_manual_plan($u, $planId, $b['months'] ?? 1);
     insert_user($u);
+    $payLink = null;
+    $payLinkError = null;
+    if ($payment === 'link') {
+        try { $payLink = billing_checkout($u, $planId, ($b['cycle'] ?? '') === 'yearly' ? 'yearly' : 'monthly', true); }
+        catch (Throwable $e) { $payLinkError = $e->getMessage(); }
+    }
     json_out([
         'user' => ['id' => $u['id'], 'handle' => $u['handle'], 'displayName' => $u['displayName'], 'kind' => $u['kind'], 'email' => $u['email'], 'createdAt' => $u['createdAt']],
-        'password' => $password,
+        'password' => $password, 'plan' => plan_for($u), 'payLink' => $payLink, 'payLinkError' => $payLinkError,
     ]);
 });
 
@@ -1603,11 +1653,26 @@ route('PATCH', '/super/users/(u[0-9a-z]{10})', function ($id) {
     if (isset($in['plan'])) {
         $pid = (string)$in['plan'];
         if (!in_array($pid, array_column(plans(), 'id'), true)) fail('Plan inválido');
-        $until = preg_match('/^\d{4}-\d{2}-\d{2}$/', (string)($in['until'] ?? '')) ? $in['until'] : null;
-        $u['plan'] = array_merge($u['plan'] ?? [], ['id' => $pid, 'until' => $until]);
+        if (isset($in['months'])) $u = grant_manual_plan($u, $pid, $in['months']);
+        else {
+            $until = preg_match('/^\d{4}-\d{2}-\d{2}$/', (string)($in['until'] ?? '')) ? $in['until'] : null;
+            $u['plan'] = array_merge($u['plan'] ?? [], ['id' => $pid, 'until' => $until]);
+        }
     }
     save_user($u);
     json_out(['ok' => true, 'plan' => plan_for($u)]);
+});
+
+/** Link de pago con tarjeta para activar (o renovar) el plan de un usuario. */
+route('POST', '/super/users/(u[0-9a-z]{10})/pay-link', function ($id) {
+    require_super();
+    $u = get_user($id);
+    if (!$u) fail('No encontrado', 404);
+    if (is_super($u)) fail('El super admin no necesita plan.');
+    $in = body();
+    $planId = (string)($in['plan'] ?? '');
+    check_pay_link($planId);
+    json_out(['url' => billing_checkout($u, $planId, ($in['cycle'] ?? '') === 'yearly' ? 'yearly' : 'monthly', true)]);
 });
 
 route('POST', '/super/users/(u[0-9a-z]{10})/password', function ($id) {
