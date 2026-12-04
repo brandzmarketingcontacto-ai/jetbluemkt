@@ -54,6 +54,21 @@ function send(res, status, bodyData, headers = {}, cookies = []) {
   res.end(bodyData ?? '')
 }
 
+/** Config + tablas, una sola vez. Si falla (p. ej. la base aún no existe), se reintenta en la siguiente petición. */
+let ready = null
+function ensureReady() {
+  if (!ready) {
+    ready = (async () => {
+      config()
+      await migrate()
+    })().catch((e) => {
+      ready = null
+      throw e
+    })
+  }
+  return ready
+}
+
 async function handleApi(req, res, url) {
   const p = '/' + url.pathname.replace(/^\/api\/?/, '').replace(/^\/+|\/+$/g, '')
   const streaming = req.method === 'PUT' && p === '/local-storage'
@@ -61,6 +76,7 @@ async function handleApi(req, res, url) {
   await als.run(c, async () => {
     let reply
     try {
+      await ensureReady()
       if (!streaming && !['GET', 'HEAD', 'OPTIONS'].includes(req.method)) c.rawBody = await readBody(req)
       const method = req.method === 'HEAD' ? 'GET' : req.method
       for (const [m, re, fn] of routes) {
@@ -144,10 +160,6 @@ server.headersTimeout = 65000
 const port = Number(process.env.PORT) || 3000
 const host = process.env.HOST || undefined
 
-try {
-  config()
-  await migrate()
-} catch (e) {
-  log('No se pudo preparar la base de datos:', e.message)
-}
+// Sin top-level await: Hostinger (LiteSpeed lsnode) carga este archivo con require().
 server.listen(port, host, () => log(`Focuss listo en http://${host ?? 'localhost'}:${port}`))
+ensureReady().catch((e) => log('No se pudo preparar la base de datos:', e.message))
