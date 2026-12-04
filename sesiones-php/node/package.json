@@ -2,12 +2,15 @@
   "name": "focuss-server",
   "version": "1.0.0",
   "private": true,
-  "description": "Focuss (focuss.online) — servidor Node.js: API + sitio. Misma base de datos que la versión PHP.",
+  "description": "Focuss (focuss.online) \u2014 servidor Node.js: API + sitio. Misma base de datos que la versi\u00f3n PHP.",
   "type": "module",
   "main": "server.js",
-  "engines": { "node": ">=18" },
+  "engines": {
+    "node": ">=18"
+  },
   "scripts": {
     "start": "node server.js",
+    "build": "echo \"La app web ya viene compilada en public/\"",
     "build:web": "bash scripts/build-web.sh"
   },
   "dependencies": {
